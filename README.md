@@ -67,7 +67,7 @@ API аккаунтов/сохранений/покупок и WebSocket-муль
 В корне есть `render.yaml` (Node-сервис, `npm ci && npm run build`, запуск
 `node server.js`, health-check `/api/health`). Чтобы аккаунты и сохранения
 переживали перезапуски, подключите постоянный диск и задайте `DATA_DIR`
-(например, `/var/data`). `netlify.toml` и GitHub Pages публикуют только
+(например, `/var/data`). `netlify.toml` публикует только
 статическую копию из `public/` — на них работает лишь одиночный режим.
 
 ---
@@ -256,5 +256,4 @@ data/store.json       база пользователей/сессий/сохр�
 package.json          скрипты build/postbuild/start и зависимости
 render.yaml           конфиг деплоя онлайна на Render
 netlify.toml          статический деплой public/ на Netlify (только одиночка)
-.github/workflows/    деплой статики на GitHub Pages (только одиночка)
 ```
