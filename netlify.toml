@@ -1,0 +1,3 @@
+# Конфиг для Netlify (статический хост)
+[build]
+  publish = "public"

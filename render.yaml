@@ -1,0 +1,14 @@
+# Деплой на Render (нужен для онлайна, аккаунтов и чата).
+# Для сохранения аккаунтов между перезапусками подключите постоянный диск
+# и укажите DATA_DIR=/var/data (см. README).
+services:
+  - type: web
+    name: emberfall
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 20.19.0

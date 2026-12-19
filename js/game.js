@@ -1,0 +1,3733 @@
+/*
+ * ЭМБЕРФОЛЛ — 3D RPG-прототип на Three.js
+ * Всё игровое содержимое генерируется процедурно, без внешних ассетов.
+ */
+(function () {
+  'use strict';
+
+  var SAVE_KEY = 'emberfall_save_v1';
+
+  // Режим игры: 'solo' (одиночка) или 'online' (доступ через веб-сервер).
+  var gameMode = 'solo';
+
+  window.Game = {
+    init: function (deps) {
+      var THREE = deps.THREE;
+      var post = deps.post || null;
+      // Сетевой клиент подключается из js/net.js (в сборке — рядом с игрой).
+      var NET = window.EmberfallNet || null;
+
+      // ------------------------------------------------------------------
+      // Утилиты и DOM
+      // ------------------------------------------------------------------
+      var $ = function (id) { return document.getElementById(id); };
+      var clamp = THREE.MathUtils.clamp;
+      var lerp = THREE.MathUtils.lerp;
+      var rand = function (a, b) { return a + Math.random() * (b - a); };
+      var randInt = function (a, b) { return Math.floor(rand(a, b + 1)); };
+      var pick = function (arr) { return arr[Math.floor(Math.random() * arr.length)]; };
+      var TAU = Math.PI * 2;
+
+      // Детерминированный шум чанков: один и тот же участок всегда выглядит одинаково.
+      function hash2(x, z) {
+        var h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return (h ^ (h >>> 16)) >>> 0;
+      }
+      function chunkRng(cx, cz) {
+        var s = hash2(cx, cz) || 1;
+        return function () {
+          s = (s + 0x6D2B79F5) >>> 0;
+          var t = s;
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      var canvas = $('view');
+      canvas.tabIndex = 0; // чтобы клавиатура всегда попадала в игру, а не на кнопку меню
+      var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      var scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x26394b, 0.018);
+
+      var camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 600);
+      camera.position.set(0, 8, 25);
+
+      var composer = null;
+      var bloom = null;
+      if (post) {
+        try {
+          composer = new post.EffectComposer(renderer);
+          composer.addPass(new post.RenderPass(scene, camera));
+          bloom = new post.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.62, 0.65, 0.82);
+          composer.addPass(bloom);
+          composer.addPass(new post.OutputPass());
+        } catch (e) {
+          console.warn('Bloom init failed', e);
+          composer = null;
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // Ландшафт
+      // ------------------------------------------------------------------
+      // Три хранителя руин: разные модели, статы и способности.
+      var BOSS_DEFS = [
+        { kind: 'shade',  name: 'Тень чащи',      x: -22, z: -18, hp: 340, speed: 4.2, dmg: 20, xp: 140, gold: 90,  color: 0xa56bff, ability: 'blink',    sub: 'Телепортируется и бьёт из тени' },
+        { kind: 'ember',  name: 'Пепельный голем', x:  20, z: -34, hp: 460, speed: 2.2, dmg: 26, xp: 180, gold: 110, color: 0xff8a3c, ability: 'fireball', sub: 'Метает огненные шары' },
+        { kind: 'warden', name: 'Древний страж',   x:   0, z: -30, hp: 620, speed: 2.9, dmg: 27, xp: 260, gold: 180, color: 0xff5b70, ability: 'slam',     sub: 'Ударная волна и ярость' }
+      ];
+
+      var VILLAGE = { x: 70, z: 24 };
+      var DUNGEONS = [
+        {
+          name: 'Катакомбы забытого стража',
+          ex: -62, ez: -46, ix: 320, iz: -20, radius: 21,
+          reward: 140, sub: 'Мини-босс: Тень подземелья'
+        }
+      ];
+      var dungeonCleared = [];
+
+      function terrainY(x, z) {
+        return (Math.sin(x * 0.11) * Math.cos(z * 0.095) * 0.75 +
+                Math.sin((x + z) * 0.048) * 1.05 +
+                Math.cos(x * 0.031 - z * 0.067) * 0.85) * 0.55;
+      }
+      function groundY(x, z) {
+        var y = terrainY(x, z);
+        var d = Math.hypot(x, z);
+        if (d < 18) y *= 0.1 + 0.9 * Math.pow(d / 18, 2);
+        // Площадка алтаря
+        var bd = Math.hypot(x, z + 30);
+        if (bd < 7) y = lerp(0.3, y, clamp((bd - 4.5) / 2.5, 0, 1));
+        // Ровная площадка деревни
+        var vd = Math.hypot(x - VILLAGE.x, z - VILLAGE.z);
+        if (vd < 28) {
+          var vy = terrainY(VILLAGE.x, VILLAGE.z);
+          y = lerp(vy, y, clamp((vd - 20) / 8, 0, 1));
+        }
+        // Пол подземелья
+        for (var q = 0; q < DUNGEONS.length; q++) {
+          var du = DUNGEONS[q];
+          var dd = Math.hypot(x - du.ix, z - du.iz);
+          if (dd < du.radius + 4) {
+            var dy = terrainY(du.ix, du.iz);
+            y = lerp(dy, y, clamp((dd - du.radius) / 4, 0, 1));
+          }
+        }
+        return y;
+      }
+
+      // Небо
+      var skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide, depthWrite: false,
+        uniforms: {
+          top: { value: new THREE.Color(0x0b1a35) },
+          mid: { value: new THREE.Color(0x2b4d6b) },
+          bot: { value: new THREE.Color(0x8c7a68) }
+        },
+        vertexShader: [
+          'varying vec3 vPos;',
+          'void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }'
+        ].join('\n'),
+        fragmentShader: [
+          'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; varying vec3 vPos;',
+          'void main(){',
+          '  float h = normalize(vPos).y;',
+          '  vec3 c = mix(bot, mid, smoothstep(-0.18, 0.22, h));',
+          '  c = mix(c, top, smoothstep(0.12, 0.78, h));',
+          '  gl_FragColor = vec4(c, 1.0);',
+          '}'
+        ].join('\n')
+      });
+      var skyMesh = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 16), skyMat);
+      scene.add(skyMesh);
+
+      function glowTexture() {
+        var c = document.createElement('canvas');
+        c.width = c.height = 64;
+        var ctx = c.getContext('2d');
+        var g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        g.addColorStop(0, 'rgba(255,255,255,1)');
+        g.addColorStop(0.25, 'rgba(255,255,255,0.65)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+        var t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      }
+      var glowTex = glowTexture();
+
+      // Свет
+      var hemi = new THREE.HemisphereLight(0xa9cdff, 0x2b2a1f, 1.25);
+      scene.add(hemi);
+      var sun = new THREE.DirectionalLight(0xffd9a8, 2.4);
+      sun.position.set(34, 52, 18);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.camera.near = 1;
+      sun.shadow.camera.far = 150;
+      sun.shadow.camera.left = -55;
+      sun.shadow.camera.right = 55;
+      sun.shadow.camera.top = 55;
+      sun.shadow.camera.bottom = -55;
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.025;
+      scene.add(sun);
+      scene.add(sun.target);
+
+      var sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, color: 0xffe4b0, transparent: true, blending: THREE.AdditiveBlending,
+        depthWrite: false, opacity: 0.7, fog: false
+      }));
+      sunSprite.position.set(170, 130, 90);
+      sunSprite.scale.set(70, 70, 1);
+      scene.add(sunSprite);
+
+      // Земля, трава и растительность теперь создаются чанками вокруг игрока
+      // (менеджер чанков объявлен ниже, сразу после материалов).
+
+
+      // ------------------------------------------------------------------
+      // Декорации мира
+      // ------------------------------------------------------------------
+      var barkMat = new THREE.MeshStandardMaterial({ color: 0x513c2e, roughness: 1, flatShading: true });
+      var leafMats = [
+        new THREE.MeshStandardMaterial({ color: 0x2f5d3b, roughness: 0.95, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x3b6c43, roughness: 0.95, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x4a7747, roughness: 0.95, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: 0x27523a, roughness: 0.95, flatShading: true })
+      ];
+      var rockMat = new THREE.MeshStandardMaterial({ color: 0x646b6d, roughness: 0.95, flatShading: true });
+
+      // ------------------------------------------------------------------
+      // Бесконечный мир: чанки 96×96, вокруг игрока держим 3×3.
+      // ------------------------------------------------------------------
+      var CHUNK = 96;
+      var CHUNK_HALF = CHUNK / 2;
+      var CHUNK_SEG = 32;
+      var chunks = {};
+      var lastCx = 999, lastCz = 999;
+      var dummy = new THREE.Object3D();
+      var gcol = new THREE.Color();
+      var tmpC = new THREE.Color();
+      var wind = { value: 0 };
+      var cA = new THREE.Color(0x416b3c), cB = new THREE.Color(0x658a48);
+      var cDirt = new THREE.Color(0x6f5c42), cRock = new THREE.Color(0x4c5559);
+
+      var terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0 });
+      var bladeGeo = new THREE.PlaneGeometry(0.2, 0.85, 1, 3);
+      bladeGeo.translate(0, 0.42, 0);
+      var grassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: THREE.DoubleSide });
+      grassMat.onBeforeCompile = function (sh) {
+        sh.uniforms.uTime = wind;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float uTime;')
+          .replace('#include <begin_vertex>', [
+            '#include <begin_vertex>',
+            '#ifdef USE_INSTANCING',
+            '  float wx = instanceMatrix[3].x; float wz = instanceMatrix[3].z;',
+            '  float s = sin(uTime * 1.4 + wx * 0.22 + wz * 0.17);',
+            '  transformed.x += s * 0.16 * max(position.y, 0.0);',
+            '  transformed.z += cos(uTime * 1.1 + wz * 0.19) * 0.09 * max(position.y, 0.0);',
+            '#endif'
+          ].join('\n'));
+      };
+      var flowerGeo = new THREE.PlaneGeometry(0.13, 0.3);
+      flowerGeo.translate(0, 0.15, 0);
+      var flowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: THREE.DoubleSide });
+      var trunkGeo = new THREE.CylinderGeometry(0.2, 0.38, 2.8, 6);
+      var foliageGeo = new THREE.IcosahedronGeometry(1, 0);
+      var foliageMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+      var rockGeo = new THREE.DodecahedronGeometry(1, 0);
+      var bushGeo = new THREE.IcosahedronGeometry(1, 0);
+      var bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+
+      function specialBlocked(x, z, pad) {
+        if (Math.hypot(x, z + 30) < 14 + pad) return true;
+        if (Math.abs(x) < 6 + pad && z > -34 - pad && z < 16 + pad &&
+            hash2(Math.round(x), Math.round(z)) % 10 < 8) return true;
+        if (Math.hypot(x - 23, z - 9) < 10 + pad) return true;
+        for (var b = 0; b < BOSS_DEFS.length; b++) {
+          if (Math.hypot(x - BOSS_DEFS[b].x, z - BOSS_DEFS[b].z) < 7 + pad) return true;
+        }
+        for (var d = 0; d < DUNGEONS.length; d++) {
+          if (Math.hypot(x - DUNGEONS[d].ix, z - DUNGEONS[d].iz) < DUNGEONS[d].radius + 3 + pad) return true;
+          if (Math.hypot(x - DUNGEONS[d].ex, z - DUNGEONS[d].ez) < 5 + pad) return true;
+        }
+        if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 27 + pad) return true;
+        return false;
+      }
+      function scatterPos(rng, cx, cz, pad) {
+        var lx = 0, lz = 0, tries = 0;
+        do {
+          lx = (rng() * 2 - 1) * CHUNK_HALF;
+          lz = (rng() * 2 - 1) * CHUNK_HALF;
+          tries++;
+        } while (specialBlocked(cx * CHUNK + lx, cz * CHUNK + lz, pad) && tries < 12);
+        return { x: lx, z: lz };
+      }
+
+      function createChunk(cx, cz) {
+        var group = new THREE.Group();
+        group.position.set(cx * CHUNK, 0, cz * CHUNK);
+        var rng = chunkRng(cx, cz);
+
+        // Рельеф с аналитическими нормалями — швы между чанками не видны.
+        var geo = new THREE.PlaneGeometry(CHUNK, CHUNK, CHUNK_SEG, CHUNK_SEG);
+        geo.rotateX(-Math.PI / 2);
+        var pa = geo.attributes.position;
+        var normals = new Float32Array(pa.count * 3);
+        var cols = new Float32Array(pa.count * 3);
+        for (var i = 0; i < pa.count; i++) {
+          var lx = pa.getX(i), lz = pa.getZ(i);
+          var wx = cx * CHUNK + lx, wz = cz * CHUNK + lz;
+          var h = groundY(wx, wz);
+          pa.setY(i, h);
+          var e = 0.6;
+          var dx = groundY(wx + e, wz) - groundY(wx - e, wz);
+          var dz = groundY(wx, wz + e) - groundY(wx, wz - e);
+          var nx = -dx, ny = 2 * e, nz = -dz;
+          var inv = 1 / Math.hypot(nx, ny, nz);
+          normals[i * 3] = nx * inv; normals[i * 3 + 1] = ny * inv; normals[i * 3 + 2] = nz * inv;
+          var n = Math.sin(wx * 0.28) * Math.cos(wz * 0.23) * 0.5 + 0.5;
+          tmpC.copy(cA).lerp(cB, n);
+          var dh = Math.hypot(wx, wz);
+          if (dh < 11) tmpC.lerp(cDirt, 0.45 * (1 - dh / 11));
+          if (h > 0.85) tmpC.lerp(cRock, clamp((h - 0.85) / 0.9, 0, 0.7));
+          cols[i * 3] = tmpC.r; cols[i * 3 + 1] = tmpC.g; cols[i * 3 + 2] = tmpC.b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        var terrain = new THREE.Mesh(geo, terrainMat);
+        terrain.receiveShadow = true;
+        group.add(terrain);
+
+        // Трава
+        var GRASS_N = 280;
+        var grass = new THREE.InstancedMesh(bladeGeo, grassMat, GRASS_N);
+        for (var gi = 0; gi < GRASS_N; gi++) {
+          var gp = scatterPos(rng, cx, cz, 0);
+          dummy.position.set(gp.x, groundY(cx * CHUNK + gp.x, cz * CHUNK + gp.z) - 0.05, gp.z);
+          dummy.rotation.set(0, rng() * TAU, 0);
+          var gs = 0.55 + rng() * 0.95;
+          dummy.scale.set(gs, gs * (0.8 + rng() * 0.55), gs);
+          dummy.updateMatrix(); grass.setMatrixAt(gi, dummy.matrix);
+          gcol.setHSL(0.21 + rng() * 0.09, 0.3 + rng() * 0.25, 0.28 + rng() * 0.2);
+          grass.setColorAt(gi, gcol);
+        }
+        grass.instanceMatrix.needsUpdate = true;
+        if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+        grass.frustumCulled = false;
+        group.add(grass);
+
+        // Цветы
+        var FLOWER_N = 150;
+        var flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, FLOWER_N);
+        for (var fl = 0; fl < FLOWER_N; fl++) {
+          var fp = scatterPos(rng, cx, cz, 0);
+          dummy.position.set(fp.x, groundY(cx * CHUNK + fp.x, cz * CHUNK + fp.z) - 0.02, fp.z);
+          dummy.rotation.set(0, rng() * TAU, 0);
+          dummy.scale.setScalar(0.6 + rng() * 0.7);
+          dummy.updateMatrix(); flowers.setMatrixAt(fl, dummy.matrix);
+          gcol.setHSL(rng() < 0.5 ? 0.08 + rng() * 0.05 : 0.55 + rng() * 0.2,
+                      0.5 + rng() * 0.35, 0.5 + rng() * 0.22);
+          flowers.setColorAt(fl, gcol);
+        }
+        flowers.instanceMatrix.needsUpdate = true;
+        if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
+        flowers.frustumCulled = false;
+        group.add(flowers);
+
+        // Деревья: ствол + три яруса листвы инстансами.
+        var TREE_N = 7;
+        var treePos = [];
+        for (var t = 0; t < TREE_N; t++) treePos.push(scatterPos(rng, cx, cz, 11));
+        var trunks = new THREE.InstancedMesh(trunkGeo, barkMat, TREE_N);
+        var foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, TREE_N * 3);
+        for (var ti = 0; ti < TREE_N; ti++) {
+          var tp = treePos[ti];
+          var gy = groundY(cx * CHUNK + tp.x, cz * CHUNK + tp.z);
+          var ts = 0.8 + rng() * 0.85;
+          dummy.position.set(tp.x, gy, tp.z);
+          dummy.rotation.set(0, rng() * TAU, 0);
+          dummy.scale.setScalar(ts);
+          dummy.updateMatrix(); trunks.setMatrixAt(ti, dummy.matrix);
+          for (var k = 0; k < 3; k++) {
+            var fr = (1.55 - k * 0.28) * ts;
+            dummy.position.set(tp.x + (rng() * 2 - 1) * 0.3 * ts,
+                               gy + (2.7 + k * 0.85) * ts,
+                               tp.z + (rng() * 2 - 1) * 0.3 * ts);
+            dummy.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+            dummy.scale.set(fr, fr * (0.75 + rng() * 0.3), fr);
+            dummy.updateMatrix(); foliage.setMatrixAt(ti * 3 + k, dummy.matrix);
+            foliage.setColorAt(ti * 3 + k, leafMats[Math.floor(rng() * leafMats.length)].color);
+          }
+        }
+        trunks.instanceMatrix.needsUpdate = true;
+        foliage.instanceMatrix.needsUpdate = true;
+        if (foliage.instanceColor) foliage.instanceColor.needsUpdate = true;
+        trunks.castShadow = true; foliage.castShadow = true;
+        group.add(trunks); group.add(foliage);
+
+        // Камни
+        var ROCK_N = 11;
+        var rocks = new THREE.InstancedMesh(rockGeo, rockMat, ROCK_N);
+        for (var ri = 0; ri < ROCK_N; ri++) {
+          var rp = scatterPos(rng, cx, cz, 2);
+          var rs = 0.35 + rng() * 1.15;
+          dummy.position.set(rp.x, groundY(cx * CHUNK + rp.x, cz * CHUNK + rp.z) + 0.2 * rs, rp.z);
+          dummy.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+          dummy.scale.set(rs, rs * (0.5 + rng() * 0.4), rs);
+          dummy.updateMatrix(); rocks.setMatrixAt(ri, dummy.matrix);
+        }
+        rocks.instanceMatrix.needsUpdate = true;
+        rocks.castShadow = true; rocks.receiveShadow = true;
+        group.add(rocks);
+
+        // Кусты
+        var BUSH_N = 14;
+        var bushes = new THREE.InstancedMesh(bushGeo, bushMat, BUSH_N);
+        for (var bi = 0; bi < BUSH_N; bi++) {
+          var bp = scatterPos(rng, cx, cz, 2);
+          var bs = 0.5 + rng() * 0.7;
+          dummy.position.set(bp.x, groundY(cx * CHUNK + bp.x, cz * CHUNK + bp.z) + 0.35 * bs, bp.z);
+          dummy.rotation.set(0, rng() * TAU, 0);
+          dummy.scale.set(bs, bs * 0.7, bs);
+          dummy.updateMatrix(); bushes.setMatrixAt(bi, dummy.matrix);
+          bushes.setColorAt(bi, leafMats[Math.floor(rng() * leafMats.length)].color);
+        }
+        bushes.instanceMatrix.needsUpdate = true;
+        if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
+        bushes.castShadow = true;
+        group.add(bushes);
+
+        scene.add(group);
+        return { group: group, terrain: terrain };
+      }
+
+      function removeChunk(key) {
+        var ch = chunks[key];
+        if (!ch) return;
+        scene.remove(ch.group);
+        ch.group.traverse(function (o) {
+          if (o.isInstancedMesh) o.dispose();
+          if (o === ch.terrain) o.geometry.dispose();
+        });
+        delete chunks[key];
+      }
+
+      function updateChunks(force) {
+        var pcx = Math.floor(player.pos.x / CHUNK);
+        var pcz = Math.floor(player.pos.z / CHUNK);
+        if (!force && pcx === lastCx && pcz === lastCz) return;
+        lastCx = pcx; lastCz = pcz;
+        var wanted = {};
+        for (var dx = -1; dx <= 1; dx++) {
+          for (var dz = -1; dz <= 1; dz++) {
+            var cx = pcx + dx, cz = pcz + dz;
+            var key = cx + ',' + cz;
+            wanted[key] = true;
+            if (!chunks[key]) chunks[key] = createChunk(cx, cz);
+          }
+        }
+        for (var k in chunks) if (!wanted[k]) removeChunk(k);
+      }
+
+
+      // Пруд
+      var pond = new THREE.Mesh(
+        new THREE.CircleGeometry(8.5, 48),
+        new THREE.MeshStandardMaterial({
+          color: 0x1d6b7d, emissive: 0x0b3038, emissiveIntensity: 0.6,
+          roughness: 0.18, metalness: 0.35, transparent: true, opacity: 0.88
+        })
+      );
+      pond.rotation.x = -Math.PI / 2;
+      pond.position.set(23, groundY(23, 9) + 0.06, 9);
+      scene.add(pond);
+      var pondRing = new THREE.Mesh(
+        new THREE.RingGeometry(8.4, 9.6, 48),
+        new THREE.MeshStandardMaterial({ color: 0x5a5342, roughness: 1, side: THREE.DoubleSide })
+      );
+      pondRing.rotation.x = -Math.PI / 2;
+      pondRing.position.set(23, groundY(23, 9) + 0.04, 9);
+      pondRing.receiveShadow = true;
+      scene.add(pondRing);
+
+      // Кристаллы
+      var crystalGroups = [];
+      function makeCrystals(x, z, scale, color) {
+        var g = new THREE.Group();
+        var mat = new THREE.MeshStandardMaterial({
+          color: color, emissive: color, emissiveIntensity: 1.7,
+          roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.92
+        });
+        for (var c = 0; c < 6; c++) {
+          var sh = new THREE.Mesh(new THREE.OctahedronGeometry(rand(0.28, 0.52), 0), mat);
+          sh.position.set(rand(-1, 1), rand(0.35, 1.5), rand(-1, 1));
+          sh.scale.set(rand(0.5, 0.9), rand(1.5, 3.1), rand(0.5, 0.9));
+          sh.rotation.z = rand(-0.35, 0.35);
+          sh.castShadow = true; g.add(sh);
+        }
+        g.position.set(x, groundY(x, z), z);
+        g.scale.setScalar(scale);
+        scene.add(g);
+        var pl = new THREE.PointLight(color, 2.2, 12, 2);
+        pl.position.set(x, groundY(x, z) + 1.6, z);
+        scene.add(pl);
+        crystalGroups.push({ group: g, light: pl, phase: rand(0, TAU) });
+      }
+      makeCrystals(-14, -22, 1.1, 0x64d9ff);
+      makeCrystals(17, -34, 0.85, 0x64d9ff);
+      makeCrystals(-24, 4, 0.75, 0xa78bff);
+      makeCrystals(10, -27, 0.6, 0x64d9ff);
+
+      // Руины и алтарь
+      var stoneMat = new THREE.MeshStandardMaterial({ color: 0x77766d, roughness: 0.95, flatShading: true });
+      var stoneDark = new THREE.MeshStandardMaterial({ color: 0x4e504d, roughness: 1, flatShading: true });
+      for (var p = 0; p < 12; p++) {
+        var a = (p / 12) * TAU;
+        var px = Math.cos(a) * 11.5, pz = -30 + Math.sin(a) * 11.5;
+        var tall = rand(2.2, 5.2);
+        var pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, tall, 8), p % 3 === 0 ? stoneDark : stoneMat);
+        pillar.position.set(px, groundY(px, pz) + tall / 2, pz);
+        pillar.rotation.z = rand(-0.09, 0.09);
+        pillar.castShadow = true; pillar.receiveShadow = true;
+        scene.add(pillar);
+        if (p % 2 === 0) {
+          var cap = new THREE.Mesh(new THREE.BoxGeometry(2, 0.45, 2), stoneMat);
+          cap.position.set(px, groundY(px, pz) + tall + 0.2, pz);
+          cap.rotation.y = rand(0, 1);
+          cap.castShadow = true; scene.add(cap);
+        }
+      }
+      var altar = new THREE.Group();
+      var base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.8, 0.8, 10), stoneDark);
+      base.position.y = 0.4; base.receiveShadow = true; base.castShadow = true; altar.add(base);
+      var altarTop = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.8, 0.35, 10), stoneMat);
+      altarTop.position.y = 0.95; altarTop.receiveShadow = true; altar.add(altarTop);
+      var rune = new THREE.Mesh(
+        new THREE.TorusGeometry(1.85, 0.06, 8, 48),
+        new THREE.MeshBasicMaterial({ color: 0x8d5bff, transparent: true, opacity: 0.9 })
+      );
+      rune.rotation.x = -Math.PI / 2; rune.position.y = 1.16; altar.add(rune);
+      var altarCrystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.75, 0),
+        new THREE.MeshStandardMaterial({ color: 0xa473ff, emissive: 0x6028d0, emissiveIntensity: 2, roughness: 0.2 })
+      );
+      altarCrystal.position.y = 2.4; altar.add(altarCrystal);
+      altar.position.set(0, groundY(0, -30), -30);
+      scene.add(altar);
+      var altarLight = new THREE.PointLight(0x8b5cff, 3, 16, 2);
+      altarLight.position.set(0, 3, -30);
+      scene.add(altarLight);
+
+      // ------------------------------------------------------------------
+      // Детализация: дорога, стены, могилы, факелы, грибы, цветы, руины
+      // ------------------------------------------------------------------
+      var brazierFlames = [];
+      var altarShards = [];
+
+      var pathMat = new THREE.MeshStandardMaterial({ color: 0x777163, roughness: 1, flatShading: true });
+      for (var ps = 0; ps < 35; ps++) {
+        var pz = 13 - ps * 1.35;
+        var px = Math.sin(ps * 0.55) * 0.32 + rand(-0.2, 0.2);
+        var pstone = new THREE.Mesh(new THREE.BoxGeometry(rand(1.3, 2.0), 0.12, rand(0.75, 1.3)), pathMat);
+        pstone.position.set(px, groundY(px, pz) + 0.03, pz);
+        pstone.rotation.y = rand(-0.15, 0.15);
+        pstone.receiveShadow = true;
+        scene.add(pstone);
+      }
+
+      for (var w = 0; w < 14; w++) {
+        var wa = (w / 14) * TAU;
+        var wx = Math.cos(wa) * 14.5, wz = -30 + Math.sin(wa) * 14.5;
+        if (Math.abs(wx) < 3.5 && wz > -34) continue; // проход к алтарю
+        var wh = rand(1.0, 2.9);
+        var wall = new THREE.Mesh(new THREE.BoxGeometry(rand(2.4, 4.6), wh, 0.85), w % 3 === 0 ? stoneDark : stoneMat);
+        wall.position.set(wx, groundY(wx, wz) + wh / 2, wz);
+        wall.rotation.y = -wa;
+        wall.rotation.z = rand(-0.04, 0.04);
+        wall.castShadow = true; wall.receiveShadow = true;
+        scene.add(wall);
+      }
+
+      for (var gr = 0; gr < 24; gr++) {
+        var ga = rand(0, TAU), grr = rand(16, 44);
+        var gx2 = Math.cos(ga) * grr, gz2 = -12 + Math.sin(ga) * grr;
+        if (Math.abs(gx2) < 4 && gz2 > -35 && gz2 < 16) continue;
+        var tomb = new THREE.Group();
+        var slab = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.25, 0.24), stoneMat);
+        slab.position.y = 0.62; slab.castShadow = true; tomb.add(slab);
+        var crossV = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.65, 0.03), stoneDark);
+        crossV.position.set(0, 0.78, 0.14); tomb.add(crossV);
+        var crossH = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.03), stoneDark);
+        crossH.position.set(0, 0.86, 0.14); tomb.add(crossH);
+        tomb.position.set(gx2, groundY(gx2, gz2), gz2);
+        tomb.rotation.y = rand(-0.5, 0.5); tomb.rotation.z = rand(-0.12, 0.12);
+        scene.add(tomb);
+      }
+
+      var brazierPos = [[-6, -30], [6, -30], [0, -23], [0, -38]];
+      for (var bp = 0; bp < brazierPos.length; bp++) {
+        var bx = brazierPos[bp][0], bz = brazierPos[bp][1];
+        var stand = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 1.4, 7), stoneDark);
+        stand.position.set(bx, groundY(bx, bz) + 0.7, bz);
+        stand.castShadow = true; scene.add(stand);
+        var bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.32, 0.35, 9), stoneMat);
+        bowl.position.set(bx, groundY(bx, bz) + 1.5, bz);
+        bowl.castShadow = true; scene.add(bowl);
+        var bf = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.0, 7), new THREE.MeshBasicMaterial({
+          color: 0xffb457, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false
+        }));
+        bf.position.set(bx, groundY(bx, bz) + 2.0, bz);
+        scene.add(bf);
+        brazierFlames.push(bf);
+        var bl = new THREE.PointLight(0xff9a4a, 2.4, 13, 2);
+        bl.position.set(bx, groundY(bx, bz) + 2.1, bz);
+        scene.add(bl);
+      }
+
+      // Светящиеся грибы у деревьев
+      for (var mu = 0; mu < 46; mu++) {
+        var ma = rand(0, TAU), mr = rand(9, 60);
+        var mx = Math.cos(ma) * mr, mz = -10 + Math.sin(ma) * mr;
+        var mcol = Math.random() < 0.55 ? 0x6be4ff : 0xb78bff;
+        var cluster = new THREE.Group();
+        for (var mk = 0; mk < randInt(2, 4); mk++) {
+          var st2 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, rand(0.2, 0.45), 5),
+            new THREE.MeshStandardMaterial({ color: 0xd9d2bc, roughness: 1 }));
+          st2.position.set(rand(-0.3, 0.3), 0.15, rand(-0.3, 0.3)); cluster.add(st2);
+          var cap = new THREE.Mesh(new THREE.SphereGeometry(rand(0.13, 0.25), 8, 6, 0, TAU, 0, Math.PI / 2),
+            new THREE.MeshStandardMaterial({ color: mcol, emissive: mcol, emissiveIntensity: 2.2, roughness: 0.4 }));
+          cap.position.copy(st2.position); cap.position.y += 0.28; cluster.add(cap);
+        }
+        cluster.position.set(mx, groundY(mx, mz), mz);
+        scene.add(cluster);
+      }
+
+      // Полевые цветы теперь создаются вместе с чанками.
+
+      // Поваленные бревна и кусты
+      for (var lg = 0; lg < 16; lg++) {
+        var lx = rand(-55, 55), lz = rand(-55, 35);
+        var log = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, rand(2.2, 4.5), 7), barkMat);
+        log.rotation.set(Math.PI / 2 + rand(-0.1, 0.1), rand(0, TAU), 0);
+        log.position.set(lx, groundY(lx, lz) + 0.22, lz);
+        log.castShadow = true; scene.add(log);
+      }
+      for (var bs = 0; bs < 28; bs++) {
+        var sx = rand(-58, 58), sz = rand(-58, 38);
+        var bush = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(0.5, 1.1), 0), pick(leafMats));
+        bush.position.set(sx, groundY(sx, sz) + 0.35, sz);
+        bush.scale.y = 0.7; bush.castShadow = true; scene.add(bush);
+      }
+
+      // Дополнительные руны и осколки вокруг алтаря
+      var rune2 = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.035, 6, 56),
+        new THREE.MeshBasicMaterial({ color: 0xa473ff, transparent: true, opacity: 0.45 }));
+      rune2.rotation.x = -Math.PI / 2; rune2.position.set(0, groundY(0, -30) + 1.05, -30);
+      scene.add(rune2);
+      for (var as = 0; as < 8; as++) {
+        var shard = new THREE.Mesh(new THREE.OctahedronGeometry(rand(0.12, 0.22), 0),
+          new THREE.MeshStandardMaterial({ color: 0xc39aff, emissive: 0x7b3be0, emissiveIntensity: 2.2, roughness: 0.25 }));
+        scene.add(shard); altarShards.push(shard);
+      }
+
+      // Костёр
+      var fireGroup = new THREE.Group();
+      for (var l = 0; l < 6; l++) {
+        var log = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 1.5, 6), barkMat);
+        log.rotation.z = Math.PI / 2;
+        log.rotation.y = (l / 6) * TAU;
+        log.position.y = 0.16;
+        log.castShadow = true; fireGroup.add(log);
+      }
+      var flame1 = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.5, 7), new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.9 }));
+      flame1.position.y = 0.85; fireGroup.add(flame1);
+      var flame2 = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.0, 7), new THREE.MeshBasicMaterial({ color: 0xffe6a0 }));
+      flame2.position.y = 0.75; fireGroup.add(flame2);
+      fireGroup.position.set(0, groundY(0, 14), 14);
+      scene.add(fireGroup);
+      var fireLight = new THREE.PointLight(0xff8f40, 3.5, 18, 2);
+      fireLight.position.set(0, groundY(0, 14) + 1.2, 14);
+      scene.add(fireLight);
+
+      // Светлячки
+      var FF_COUNT = 280;
+      var ffPos = new Float32Array(FF_COUNT * 3);
+      var ffBase = new Float32Array(FF_COUNT * 3);
+      var ffCol = new Float32Array(FF_COUNT * 3);
+      for (var f = 0; f < FF_COUNT; f++) {
+        var fx = rand(-45, 45), fz = rand(-50, 35);
+        ffBase[f * 3] = fx; ffBase[f * 3 + 1] = groundY(fx, fz) + rand(0.6, 5.5); ffBase[f * 3 + 2] = fz;
+        ffPos[f * 3] = fx; ffPos[f * 3 + 1] = ffBase[f * 3 + 1]; ffPos[f * 3 + 2] = fz;
+        var cc = Math.random() < 0.25 ? new THREE.Color(0xffd98a) : new THREE.Color(0x8de8ff);
+        ffCol[f * 3] = cc.r; ffCol[f * 3 + 1] = cc.g; ffCol[f * 3 + 2] = cc.b;
+      }
+      var ffGeo = new THREE.BufferGeometry();
+      ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
+      ffGeo.setAttribute('color', new THREE.BufferAttribute(ffCol, 3));
+      var fireflies = new THREE.Points(ffGeo, new THREE.PointsMaterial({
+        size: 0.38, map: glowTex, vertexColors: true, transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, opacity: 0.9
+      }));
+      fireflies.frustumCulled = false;
+      scene.add(fireflies);
+      var ffCenter = new THREE.Vector2(0, 0);
+      function reseedFireflies() {
+        ffCenter.set(player.pos.x, player.pos.z);
+        for (var f = 0; f < FF_COUNT; f++) {
+          var fx = player.pos.x + rand(-45, 45), fz = player.pos.z + rand(-50, 35);
+          ffBase[f * 3] = fx;
+          ffBase[f * 3 + 1] = groundY(fx, fz) + rand(0.6, 5.5);
+          ffBase[f * 3 + 2] = fz;
+          ffPos[f * 3] = fx;
+          ffPos[f * 3 + 1] = ffBase[f * 3 + 1];
+          ffPos[f * 3 + 2] = fz;
+        }
+        ffGeo.attributes.position.needsUpdate = true;
+      }
+
+      // ------------------------------------------------------------------
+      // Модели персонажей
+      // ------------------------------------------------------------------
+      function mesh(geo, mat, shadow) {
+        var m = new THREE.Mesh(geo, mat);
+        m.castShadow = shadow !== false;
+        m.receiveShadow = false;
+        return m;
+      }
+      function disposeGeometries(obj) {
+        obj.traverse(function (n) { if (n.geometry) n.geometry.dispose(); });
+      }
+      function makeHealthBar(w) {
+        var g = new THREE.Group();
+        var bg = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.13),
+          new THREE.MeshBasicMaterial({ color: 0x140a0d, transparent: true, opacity: 0.88, depthTest: false }));
+        var fg = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.13),
+          new THREE.MeshBasicMaterial({ color: 0xff5c6c, depthTest: false }));
+        fg.position.z = 0.012;
+        g.add(bg); g.add(fg);
+        g.renderOrder = 900;
+        g.userData = { fg: fg, w: w };
+        g.visible = false;
+        return g;
+      }
+      function setHealthBar(bar, ratio) {
+        ratio = clamp(ratio, 0, 1);
+        var fg = bar.userData.fg, w = bar.userData.w;
+        fg.scale.x = Math.max(0.001, ratio);
+        fg.position.x = -w * (1 - ratio) / 2;
+        fg.material.color.setHex(ratio < 0.3 ? 0xff3b4d : (ratio < 0.6 ? 0xffa744 : 0x74e08d));
+      }
+
+      function makeHero() {
+        var g = new THREE.Group();
+        var steel = new THREE.MeshStandardMaterial({ color: 0x7e9cae, metalness: 0.72, roughness: 0.35 });
+        var dark = new THREE.MeshStandardMaterial({ color: 0x263443, metalness: 0.35, roughness: 0.6 });
+        var cloth = new THREE.MeshStandardMaterial({ color: 0x315a7d, roughness: 0.85 });
+        var gold = new THREE.MeshStandardMaterial({ color: 0xd8ad5e, metalness: 0.8, roughness: 0.3 });
+        var skin = new THREE.MeshStandardMaterial({ color: 0xd9b08c, roughness: 0.8 });
+        var glow = new THREE.MeshStandardMaterial({ color: 0x8ff0ff, emissive: 0x2fb9de, emissiveIntensity: 2.2, roughness: 0.2 });
+
+        var torso = mesh(new THREE.CapsuleGeometry(0.34, 0.62, 4, 10), steel); torso.position.y = 1.42; g.add(torso);
+        var chest = mesh(new THREE.BoxGeometry(0.78, 0.5, 0.5), dark); chest.position.y = 1.55; g.add(chest);
+        var emblem = mesh(new THREE.OctahedronGeometry(0.13, 0), glow); emblem.position.set(0, 1.6, 0.29); g.add(emblem);
+        var belt = mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.13, 10), gold); belt.position.y = 1.12; g.add(belt);
+        var head = mesh(new THREE.SphereGeometry(0.27, 14, 12), skin); head.position.y = 2.13; g.add(head);
+        var helm = mesh(new THREE.SphereGeometry(0.29, 12, 10, 0, TAU, 0, Math.PI * 0.55), steel); helm.position.y = 2.16; g.add(helm);
+        var crest = mesh(new THREE.BoxGeometry(0.07, 0.34, 0.3), gold); crest.position.y = 2.44; g.add(crest);
+        var cloak = mesh(new THREE.ConeGeometry(0.62, 1.35, 8, 1, true), cloth);
+        cloak.position.set(0, 1.2, -0.16); cloak.rotation.x = -0.08; g.add(cloak);
+
+        // Детали героя: причёска, глаза, наплечники, застёжка плаща, сума
+        var hair = mesh(new THREE.SphereGeometry(0.25, 10, 8), dark);
+        hair.position.set(0, 2.17, 0.11); hair.scale.set(1.02, 0.72, 0.65); g.add(hair);
+        for (var he = -1; he <= 1; he += 2) {
+          var eye = mesh(new THREE.SphereGeometry(0.035, 8, 8), glow);
+          eye.position.set(he * 0.1, 2.12, 0.24); g.add(eye);
+        }
+        for (var sh = -1; sh <= 1; sh += 2) {
+          var pad = mesh(new THREE.SphereGeometry(0.19, 10, 8), steel);
+          pad.position.set(sh * 0.44, 1.78, 0); pad.scale.y = 0.62; g.add(pad);
+          var trim = mesh(new THREE.TorusGeometry(0.17, 0.025, 5, 14), gold);
+          trim.position.set(sh * 0.44, 1.72, 0); trim.rotation.x = Math.PI / 2; g.add(trim);
+        }
+        var clasp = mesh(new THREE.TorusGeometry(0.11, 0.035, 6, 14), gold);
+        clasp.position.set(0, 1.86, -0.2); clasp.rotation.x = 0.5; g.add(clasp);
+        var pouch = mesh(new THREE.BoxGeometry(0.22, 0.24, 0.13), cloth);
+        pouch.position.set(0.34, 1.0, 0.09); pouch.rotation.z = -0.15; g.add(pouch);
+
+        function limb(x, y, w, h, mat) {
+          var pivot = new THREE.Group();
+          pivot.position.set(x, y, 0);
+          var m = mesh(new THREE.CapsuleGeometry(w, h, 3, 8), mat);
+          m.position.y = -(h / 2 + w);
+          pivot.add(m); g.add(pivot);
+          return pivot;
+        }
+        var armL = limb(-0.48, 1.72, 0.11, 0.42, steel);
+        var armR = limb(0.48, 1.72, 0.11, 0.42, steel);
+        var legL = limb(-0.19, 1.05, 0.14, 0.5, dark);
+        var legR = limb(0.19, 1.05, 0.14, 0.5, dark);
+
+        // Накладки на руки и сапоги
+        for (var ar = 0; ar < 2; ar++) {
+          var bracer = mesh(new THREE.CylinderGeometry(0.135, 0.115, 0.24, 8), gold);
+          bracer.position.y = -0.4;
+          (ar === 0 ? armL : armR).add(bracer);
+          var boot = mesh(new THREE.BoxGeometry(0.26, 0.18, 0.36), steel);
+          boot.position.set(0, -0.86, 0.08);
+          (ar === 0 ? legL : legR).add(boot);
+        }
+
+        // Меч в правой руке
+        var sword = new THREE.Group();
+        var blade = mesh(new THREE.BoxGeometry(0.09, 1.15, 0.045), new THREE.MeshStandardMaterial({
+          color: 0xd7e8ef, metalness: 0.9, roughness: 0.18, emissive: 0x123844, emissiveIntensity: 0.5
+        }));
+        blade.position.y = -0.65; sword.add(blade);
+        var tip = mesh(new THREE.ConeGeometry(0.075, 0.22, 4), blade.material);
+        tip.position.y = -1.33; tip.rotation.z = Math.PI; sword.add(tip);
+        var fuller = mesh(new THREE.BoxGeometry(0.022, 0.82, 0.012), glow);
+        fuller.position.set(0, -0.62, 0.028); sword.add(fuller);
+        var guard = mesh(new THREE.BoxGeometry(0.42, 0.07, 0.1), gold); guard.position.y = -0.1; sword.add(guard);
+        var grip = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 6), dark); grip.position.y = 0.07; sword.add(grip);
+        var pommel = mesh(new THREE.OctahedronGeometry(0.07, 0), glow); pommel.position.y = 0.25; sword.add(pommel);
+        sword.position.y = -0.72;
+        sword.rotation.x = -0.35;
+        armR.add(sword);
+
+        // Посох на спине
+        var staff = new THREE.Group();
+        var rod = mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.9, 6), barkMat); staff.add(rod);
+        var orb = mesh(new THREE.OctahedronGeometry(0.15, 0), glow); orb.position.y = 1.05; staff.add(orb);
+        for (var wr = 0; wr < 3; wr++) {
+          var wrap = mesh(new THREE.TorusGeometry(0.052, 0.012, 5, 12), gold);
+          wrap.position.y = 0.7 + wr * 0.12; wrap.rotation.x = Math.PI / 2; staff.add(wrap);
+        }
+        staff.position.set(0, 1.4, -0.42);
+        staff.rotation.z = 0.5;
+        g.add(staff);
+
+        return { group: g, parts: { armL: armL, armR: armR, legL: legL, legR: legR, cloak: cloak, sword: sword, emblem: emblem } };
+      }
+
+      function makeEnemyMesh(type) {
+        if (type === 'shade' || type === 'ember' || type === 'warden') return makeBossMesh(type);
+        var g = new THREE.Group();
+        var parts = {};
+        var core, glowMat;
+        if (type === 'wisp') {
+          glowMat = new THREE.MeshStandardMaterial({ color: 0x8be9ff, emissive: 0x1d9fc7, emissiveIntensity: 2.4, roughness: 0.2, transparent: true, opacity: 0.9 });
+          core = mesh(new THREE.IcosahedronGeometry(0.5, 1), glowMat); core.position.y = 1.5; g.add(core);
+          var ring = mesh(new THREE.TorusGeometry(0.82, 0.045, 8, 32), new THREE.MeshStandardMaterial({ color: 0x6be4ff, emissive: 0x2aa8c8, emissiveIntensity: 2 }));
+          ring.position.y = 1.5; ring.rotation.x = Math.PI / 2.4; g.add(ring);
+          parts.ring = ring;
+          var ring2 = mesh(new THREE.TorusGeometry(0.65, 0.035, 8, 32), ring.material);
+          ring2.position.y = 1.5; ring2.rotation.x = Math.PI / 1.7; g.add(ring2);
+          parts.ring2 = ring2;
+        } else if (type === 'raider') {
+          var clothR = new THREE.MeshStandardMaterial({ color: 0x6d2f36, roughness: 0.9 });
+          var iron = new THREE.MeshStandardMaterial({ color: 0x4b5259, metalness: 0.6, roughness: 0.45 });
+          var skinR = new THREE.MeshStandardMaterial({ color: 0xb99070, roughness: 0.9 });
+          core = mesh(new THREE.CapsuleGeometry(0.32, 0.6, 4, 8), clothR); core.position.y = 1.35; g.add(core);
+          var hr = mesh(new THREE.SphereGeometry(0.25, 12, 10), skinR); hr.position.y = 2.02; g.add(hr);
+          var hood = mesh(new THREE.ConeGeometry(0.36, 0.5, 8), clothR); hood.position.y = 2.2; g.add(hood);
+          parts.legL = limbMesh(0.16, 0.95, 0.12, 0.55, iron, g);
+          parts.legR = limbMesh(-0.16, 0.95, 0.12, 0.55, iron, g);
+          parts.armR = limbMesh(0.43, 1.6, 0.1, 0.45, iron, g);
+          var axe = new THREE.Group();
+          var haft = mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6), barkMat); axe.add(haft);
+          var headA = mesh(new THREE.BoxGeometry(0.42, 0.3, 0.08), iron); headA.position.y = 0.48; axe.add(headA);
+          axe.position.set(0, -0.5, 0); axe.rotation.x = -0.3; parts.armR.add(axe);
+          glowMat = core.material;
+        } else if (type === 'golem') {
+          var rockM = new THREE.MeshStandardMaterial({ color: 0x5c6765, roughness: 1, flatShading: true });
+          core = mesh(new THREE.DodecahedronGeometry(0.78, 0), rockM); core.position.y = 1.45; core.scale.y = 1.15; g.add(core);
+          var headG = mesh(new THREE.DodecahedronGeometry(0.42, 0), rockM); headG.position.y = 2.42; g.add(headG);
+          glowMat = new THREE.MeshStandardMaterial({ color: 0xffb45e, emissive: 0xd45b18, emissiveIntensity: 2.5 });
+          var eye = mesh(new THREE.SphereGeometry(0.1, 8, 8), glowMat); eye.position.set(0, 2.42, 0.38); g.add(eye);
+          parts.armL = limbMesh(-0.9, 1.75, 0.26, 0.55, rockM, g);
+          parts.armR = limbMesh(0.9, 1.75, 0.26, 0.55, rockM, g);
+          parts.legL = limbMesh(-0.38, 0.9, 0.25, 0.45, rockM, g);
+          parts.legR = limbMesh(0.38, 0.9, 0.25, 0.45, rockM, g);
+        }
+        var bar = makeHealthBar(1.5);
+        bar.position.y = type === 'golem' ? 3.1 : 2.7;
+        g.add(bar);
+        return { group: g, parts: parts, core: core, glowMat: glowMat, bar: bar };
+      }
+      function makeBossMesh(kind) {
+        var g = new THREE.Group();
+        var parts = { blades: [], shards: [], flames: [] };
+        var core, glowMat;
+
+        if (kind === 'shade') {
+          var shadow = new THREE.MeshStandardMaterial({
+            color: 0x1b1728, roughness: 0.92, metalness: 0.15,
+            transparent: true, opacity: 0.97, flatShading: true
+          });
+          var edge = new THREE.MeshStandardMaterial({ color: 0xb18aff, emissive: 0x7134d8, emissiveIntensity: 3.2, roughness: 0.2 });
+          glowMat = new THREE.MeshStandardMaterial({ color: 0xd2b0ff, emissive: 0x8b45ff, emissiveIntensity: 3, roughness: 0.2 });
+          core = mesh(new THREE.CapsuleGeometry(0.5, 1.05, 5, 10), shadow); core.position.y = 2.15; g.add(core);
+          var hood = mesh(new THREE.ConeGeometry(0.66, 1.2, 9), shadow); hood.position.y = 3.25; g.add(hood);
+          var face = mesh(new THREE.SphereGeometry(0.34, 12, 10), new THREE.MeshBasicMaterial({ color: 0x05030b }));
+          face.position.set(0, 3.0, 0.34); g.add(face);
+          for (var se = -1; se <= 1; se += 2) {
+            var eyeS = mesh(new THREE.SphereGeometry(0.075, 8, 8), glowMat);
+            eyeS.position.set(se * 0.15, 3.03, 0.6); g.add(eyeS);
+          }
+          var capeS = mesh(new THREE.ConeGeometry(1.05, 2.9, 9, 1, true), shadow);
+          capeS.position.set(0, 1.85, -0.22); g.add(capeS); parts.cape = capeS;
+          for (var sb = -1; sb <= 1; sb += 2) {
+            var blade = new THREE.Group();
+            var bl = mesh(new THREE.BoxGeometry(0.11, 1.55, 0.045), edge); bl.position.y = -0.7; blade.add(bl);
+            var bg = mesh(new THREE.BoxGeometry(0.4, 0.07, 0.09), shadow); blade.add(bg);
+            blade.position.set(sb * 1.15, 2.35, 0.15);
+            blade.rotation.z = sb * 0.35;
+            g.add(blade); parts.blades.push(blade);
+          }
+          var rS = mesh(new THREE.TorusGeometry(1.35, 0.035, 6, 40), edge);
+          rS.position.y = 2.1; rS.rotation.x = Math.PI / 2.5; g.add(rS); parts.ring = rS;
+          for (var sm = 0; sm < 5; sm++) {
+            var smoke = mesh(new THREE.IcosahedronGeometry(rand(0.28, 0.55), 0),
+              new THREE.MeshStandardMaterial({ color: 0x2b2240, transparent: true, opacity: 0.45, roughness: 1, flatShading: true }));
+            smoke.position.set(rand(-1.2, 1.2), rand(0.4, 3.2), rand(-1, 0.6));
+            g.add(smoke);
+          }
+        } else if (kind === 'ember') {
+          var rock = new THREE.MeshStandardMaterial({ color: 0x3b3331, roughness: 1, flatShading: true });
+          var lava = new THREE.MeshStandardMaterial({ color: 0xffb45e, emissive: 0xd84812, emissiveIntensity: 3.4, roughness: 0.4 });
+          glowMat = lava;
+          core = mesh(new THREE.DodecahedronGeometry(1.05, 0), rock); core.position.y = 2.25; core.scale.y = 1.18; g.add(core);
+          var headE = mesh(new THREE.DodecahedronGeometry(0.55, 0), rock); headE.position.y = 3.55; g.add(headE);
+          var eyeE = mesh(new THREE.SphereGeometry(0.17, 10, 10), lava); eyeE.position.set(0, 3.55, 0.5); g.add(eyeE);
+          for (var sh = -1; sh <= 1; sh += 2) {
+            var shoulder = mesh(new THREE.DodecahedronGeometry(0.56, 0), rock);
+            shoulder.position.set(sh * 1.22, 2.95, 0); shoulder.scale.y = 0.8; g.add(shoulder);
+            var spike = mesh(new THREE.ConeGeometry(0.18, 0.7, 5), lava);
+            spike.position.set(sh * 1.35, 3.45, 0); spike.rotation.z = sh * -0.35; g.add(spike);
+          }
+          for (var cr = 0; cr < 7; cr++) {
+            var crack = mesh(new THREE.BoxGeometry(rand(0.08, 0.16), rand(0.35, 0.8), 0.05), lava);
+            var ang = (cr / 7) * TAU;
+            crack.position.set(Math.cos(ang) * 0.95, 2.25 + rand(-0.5, 0.5), Math.sin(ang) * 0.95);
+            crack.rotation.set(rand(0, 3), -ang, rand(0, 3));
+            g.add(crack);
+          }
+          parts.armL = limbMesh(-1.22, 2.8, 0.36, 0.62, rock, g);
+          parts.armR = limbMesh(1.22, 2.8, 0.36, 0.62, rock, g);
+          var fistL = mesh(new THREE.IcosahedronGeometry(0.42, 0), lava); fistL.position.y = -1.3; parts.armL.add(fistL);
+          var fistR = mesh(new THREE.IcosahedronGeometry(0.42, 0), lava); fistR.position.y = -1.3; parts.armR.add(fistR);
+          parts.legL = limbMesh(-0.5, 1.4, 0.34, 0.6, rock, g);
+          parts.legR = limbMesh(0.5, 1.4, 0.34, 0.6, rock, g);
+          for (var fl = 0; fl < 3; fl++) {
+            var flame = mesh(new THREE.ConeGeometry(0.3, 1.2, 7), new THREE.MeshBasicMaterial({
+              color: fl === 1 ? 0xffe29a : 0xff8a32, transparent: true, opacity: 0.85
+            }));
+            flame.position.set((fl - 1) * 0.5, 3.0, -0.9);
+            g.add(flame); parts.flames.push(flame);
+          }
+        } else {
+          var darkM = new THREE.MeshStandardMaterial({ color: 0x24222e, metalness: 0.68, roughness: 0.4 });
+          var trim = new THREE.MeshStandardMaterial({ color: 0x6a3040, metalness: 0.75, roughness: 0.32 });
+          glowMat = new THREE.MeshStandardMaterial({ color: 0xff6b7d, emissive: 0xc21c3c, emissiveIntensity: 3, roughness: 0.2 });
+          core = mesh(new THREE.CapsuleGeometry(0.68, 1.2, 5, 12), darkM); core.position.y = 2.2; g.add(core);
+          var plate = mesh(new THREE.BoxGeometry(1.25, 1.0, 0.22), trim); plate.position.set(0, 2.4, 0.58); g.add(plate);
+          var runeC = mesh(new THREE.OctahedronGeometry(0.22, 0), glowMat); runeC.position.set(0, 2.45, 0.75); g.add(runeC);
+          var helmB = mesh(new THREE.SphereGeometry(0.44, 12, 10), darkM); helmB.position.y = 3.2; g.add(helmB);
+          var crownB = mesh(new THREE.ConeGeometry(0.7, 1.05, 7), trim); crownB.position.y = 3.72; g.add(crownB);
+          for (var ho = -1; ho <= 1; ho += 2) {
+            var horn = mesh(new THREE.ConeGeometry(0.16, 0.95, 6), trim);
+            horn.position.set(ho * 0.52, 3.75, -0.05); horn.rotation.z = ho * -0.55; g.add(horn);
+          }
+          var eyesB = mesh(new THREE.BoxGeometry(0.55, 0.09, 0.07), glowMat); eyesB.position.set(0, 3.22, 0.42); g.add(eyesB);
+          for (var sp = -1; sp <= 1; sp += 2) {
+            var pad = mesh(new THREE.SphereGeometry(0.45, 10, 8), darkM);
+            pad.position.set(sp * 1.02, 2.9, 0); pad.scale.y = 0.7; g.add(pad);
+            var thorn = mesh(new THREE.ConeGeometry(0.18, 0.8, 6), trim);
+            thorn.position.set(sp * 1.15, 3.35, 0); thorn.rotation.z = sp * -0.4; g.add(thorn);
+          }
+          parts.armL = limbMesh(-1.05, 2.75, 0.22, 0.85, darkM, g);
+          parts.armR = limbMesh(1.05, 2.75, 0.22, 0.85, darkM, g);
+          parts.legL = limbMesh(-0.44, 1.65, 0.29, 0.72, darkM, g);
+          parts.legR = limbMesh(0.44, 1.65, 0.29, 0.72, darkM, g);
+          var shield = new THREE.Group();
+          var shBody = mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.12, 8), trim);
+          shBody.rotation.x = Math.PI / 2; shield.add(shBody);
+          var shRim = mesh(new THREE.TorusGeometry(0.62, 0.06, 6, 24), glowMat); shield.add(shRim);
+          shield.position.set(0, -0.9, 0.28); shield.rotation.y = 0.3; parts.armL.add(shield);
+          var capeW = mesh(new THREE.ConeGeometry(1.15, 2.7, 9, 1, true), trim);
+          capeW.position.set(0, 2.15, -0.34); g.add(capeW); parts.cape = capeW;
+          var greatsword = new THREE.Group();
+          var gb = mesh(new THREE.BoxGeometry(0.25, 2.8, 0.1), new THREE.MeshStandardMaterial({
+            color: 0x9aa0aa, metalness: 0.92, roughness: 0.22, emissive: 0x4a0d18, emissiveIntensity: 1.1
+          }));
+          gb.position.y = -1.4; greatsword.add(gb);
+          var gg = mesh(new THREE.BoxGeometry(0.85, 0.13, 0.18), trim); gg.position.y = -0.12; greatsword.add(gg);
+          var gr = mesh(new THREE.OctahedronGeometry(0.16, 0), glowMat); gr.position.y = -0.28; greatsword.add(gr);
+          greatsword.position.y = -1.05; greatsword.rotation.x = -0.25;
+          parts.armR.add(greatsword); parts.sword = greatsword;
+          for (var sd = 0; sd < 5; sd++) {
+            var shard = mesh(new THREE.OctahedronGeometry(0.17, 0), glowMat);
+            g.add(shard); parts.shards.push(shard);
+          }
+        }
+        var bar = makeHealthBar(3.4);
+        bar.position.y = 5.15;
+        g.add(bar);
+        return { group: g, parts: parts, core: core, glowMat: glowMat, bar: bar };
+      }
+
+      function limbMesh(x, y, w, h, mat, parent) {
+        var pivot = new THREE.Group();
+        pivot.position.set(x, y, 0);
+        var m = mesh(new THREE.CapsuleGeometry(w, h, 3, 8), mat);
+        m.position.y = -(h / 2 + w);
+        pivot.add(m); parent.add(pivot);
+        return pivot;
+      }
+
+      var heroVis = makeHero();
+      scene.add(heroVis.group);
+      var heroGroup = heroVis.group;
+
+      // Аура пепла — косметическая награда из лавки «Траты».
+      var auraGroup = new THREE.Group();
+      var auraRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.05, 0.045, 6, 48),
+        new THREE.MeshBasicMaterial({
+          color: 0xff8a3c, transparent: true, opacity: 0.72,
+          blending: THREE.AdditiveBlending, depthWrite: false
+        })
+      );
+      auraRing.rotation.x = Math.PI / 2;
+      auraRing.position.y = 0.15;
+      auraGroup.add(auraRing);
+      var auraPositions = new Float32Array(28 * 3);
+      for (var ap = 0; ap < 28; ap++) {
+        var aa = (ap / 28) * TAU;
+        auraPositions[ap * 3] = Math.cos(aa) * 1.15;
+        auraPositions[ap * 3 + 1] = 0.25 + Math.sin(aa * 3) * 0.35;
+        auraPositions[ap * 3 + 2] = Math.sin(aa) * 1.15;
+      }
+      var auraGeo = new THREE.BufferGeometry();
+      auraGeo.setAttribute('position', new THREE.BufferAttribute(auraPositions, 3));
+      var auraPoints = new THREE.Points(auraGeo, new THREE.PointsMaterial({
+        color: 0xffb36c, size: 0.24, map: glowTex, transparent: true,
+        opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending
+      }));
+      auraGroup.add(auraPoints);
+      var auraLight = new THREE.PointLight(0xff7a3c, 1.6, 7, 2);
+      auraLight.position.y = 1.1;
+      auraGroup.add(auraLight);
+      auraGroup.visible = false;
+      scene.add(auraGroup);
+
+      // ------------------------------------------------------------------
+      // Другие игроки (WebSocket)
+      // ------------------------------------------------------------------
+      var remoteGroup = new THREE.Group();
+      scene.add(remoteGroup);
+
+      function makeNameTag(name, color) {
+        var c = document.createElement('canvas');
+        c.width = 256; c.height = 64;
+        var ctx = c.getContext('2d');
+        ctx.font = '600 26px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = 'rgba(3,8,14,.92)';
+        ctx.strokeText(name, 128, 32);
+        ctx.fillStyle = color || '#e8eef5';
+        ctx.fillText(name, 128, 32);
+        var tex = new THREE.CanvasTexture(c);
+        tex.minFilter = THREE.LinearFilter;
+        var sp = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: tex, transparent: true, depthTest: false, depthWrite: false
+        }));
+        sp.scale.set(2.6, 0.65, 1);
+        sp.renderOrder = 20;
+        return sp;
+      }
+
+      function makeRemoteAvatar(info) {
+        var g = new THREE.Group();
+        var col = new THREE.Color(info.color || '#6be4ff');
+        var cloth = new THREE.MeshStandardMaterial({ color: col, roughness: 0.85, metalness: 0.1 });
+        var dark = new THREE.MeshStandardMaterial({ color: 0x263443, roughness: 0.7 });
+        var skin = new THREE.MeshStandardMaterial({ color: 0xd9b08c, roughness: 0.8 });
+        var body = mesh(new THREE.CapsuleGeometry(0.3, 0.55, 4, 9), cloth);
+        body.position.y = 1.35; g.add(body);
+        var head = mesh(new THREE.SphereGeometry(0.25, 12, 10), skin);
+        head.position.y = 2.0; g.add(head);
+        var hood = mesh(new THREE.ConeGeometry(0.34, 0.45, 8), dark);
+        hood.position.y = 2.24; g.add(hood);
+        var cloak = mesh(new THREE.ConeGeometry(0.5, 1.2, 8, 1, true), cloth);
+        cloak.position.set(0, 1.35, -0.08); g.add(cloak);
+        var emblem = mesh(new THREE.OctahedronGeometry(0.11, 0), new THREE.MeshStandardMaterial({
+          color: col, emissive: col, emissiveIntensity: 1.8, roughness: 0.2
+        }));
+        emblem.position.set(0, 1.55, 0.3); g.add(emblem);
+        var tag = makeNameTag(info.name, info.color);
+        tag.position.y = 2.72; g.add(tag);
+        var barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.1),
+          new THREE.MeshBasicMaterial({ color: 0x140a0d, transparent: true, opacity: 0.85, depthTest: false }));
+        barBg.position.y = 2.52; g.add(barBg);
+        var bar = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.1),
+          new THREE.MeshBasicMaterial({ color: 0x6fe3a0, depthTest: false }));
+        bar.position.set(0, 2.52, 0.012); g.add(bar);
+
+        var s = info.state || {};
+        var sx = Number(s.x) || 0, sz = Number(s.z) || 12;
+        g.position.set(sx, Number(s.y) || groundY(sx, sz), sz);
+        g.rotation.y = Number(s.rot) || Math.PI;
+        remoteGroup.add(g);
+        return {
+          id: info.id, name: info.name, color: info.color,
+          group: g, bar: bar, barBg: barBg,
+          targetPos: new THREE.Vector3(sx, Number(s.y) || groundY(sx, sz), sz),
+          targetRot: Number(s.rot) || Math.PI,
+          hp: 1, moving: false, bob: Math.random() * TAU
+        };
+      }
+
+      function applyRemoteState(id, s) {
+        var rp = remotePlayers[id];
+        if (!rp || !s) return;
+        var x = Number(s.x) || 0, z = Number(s.z) || 12;
+        rp.targetPos.set(x, Number(s.y) || groundY(x, z), z);
+        rp.targetRot = Number(s.rot) || 0;
+        var hp = Number(s.hp), maxHp = Number(s.maxHp);
+        rp.hp = maxHp > 0 ? clamp(hp / maxHp, 0, 1) : 1;
+        rp.moving = !!s.moving;
+        rp.bar.scale.x = Math.max(0.001, rp.hp);
+        rp.bar.position.x = -(1 - rp.hp) * 0.7;
+        rp.bar.material.color.setHex(rp.hp > 0.5 ? 0x6fe3a0 : (rp.hp > 0.25 ? 0xe7c37a : 0xff5c6c));
+      }
+
+      function upsertRemote(info) {
+        if (!info || !info.id) return;
+        if (netUser && info.id === netUser.id) return;
+        var rp = remotePlayers[info.id];
+        if (!rp) {
+          rp = makeRemoteAvatar(info);
+          remotePlayers[info.id] = rp;
+        }
+        rp.name = info.name;
+        if (info.state) applyRemoteState(info.id, info.state);
+        updateOnlineUI();
+      }
+
+      function removeRemote(id) {
+        var rp = remotePlayers[id];
+        if (!rp) return;
+        remoteGroup.remove(rp.group);
+        disposeGeometries(rp.group);
+        delete remotePlayers[id];
+        updateOnlineUI();
+      }
+
+      function clearRemotePlayers() {
+        for (var id in remotePlayers) {
+          if (Object.prototype.hasOwnProperty.call(remotePlayers, id)) {
+            remoteGroup.remove(remotePlayers[id].group);
+            disposeGeometries(remotePlayers[id].group);
+            delete remotePlayers[id];
+          }
+        }
+        updateOnlineUI();
+      }
+
+      function updateRemotePlayers(dt) {
+        var k = 1 - Math.exp(-11 * dt);
+        for (var id in remotePlayers) {
+          if (!Object.prototype.hasOwnProperty.call(remotePlayers, id)) continue;
+          var rp = remotePlayers[id];
+          rp.group.position.lerp(rp.targetPos, k);
+          var diff = ((rp.targetRot - rp.group.rotation.y + Math.PI * 3) % TAU) - Math.PI;
+          rp.group.rotation.y += diff * (1 - Math.exp(-12 * dt));
+          rp.bob += dt * (rp.moving ? 9 : 2);
+          rp.group.position.y += rp.moving ? Math.abs(Math.sin(rp.bob)) * 0.05 : Math.sin(rp.bob) * 0.015;
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // Состояние игры
+      // ------------------------------------------------------------------
+      var state = 'loading';
+      var panelOpen = null;
+      var time = 0;
+      var playTime = 0;
+      var shake = 0;
+      var shopTab = 'gear';
+      var chatOpen = false;
+      var netUser = null;
+      var remotePlayers = {};
+      var netTick = 0;
+      var cameraYaw = 0, cameraPitch = 0.36, cameraDist = 9.5;
+      var camTarget = new THREE.Vector3();
+      var menuYaw = 0;
+
+      var player = {
+        pos: new THREE.Vector3(0, groundY(0, 12), 12),
+        vel: new THREE.Vector3(),
+        yaw: Math.PI,
+        hp: 100, maxHp: 100, mp: 60, maxMp: 60, stamina: 100, maxStamina: 100,
+        level: 1, xp: 0, xpNext: 60, gold: 0, potions: 3,
+        str: 10, agi: 8, int: 10, skillPoints: 0,
+        attackCd: 0, spellCd: 0, dodgeCd: 0, invuln: 0, attackAnim: 0,
+        dodgeT: 0, dodgeDir: new THREE.Vector3(),
+        kills: 0, crits: 0, spells: 0, deaths: 0,
+        upgrades: { hp: 0, stamina: 0, crit: 0, gold: 0, aura: 0 },
+        aura: false
+      };
+
+      // ------------------------------------------------------------------
+      // Оружие, броня и магазин
+      // ------------------------------------------------------------------
+      var WEAPONS = {
+        sword:      { name: 'Клинок странника', dmg: 1.00, reach: 2.9, speed: 0.48, type: 'melee' },
+        greatsword: { name: 'Меч паладина',     dmg: 1.55, reach: 3.4, speed: 0.62, type: 'melee' },
+        staff:      { name: 'Посох чародея',    dmg: 0.85, reach: 3.1, speed: 0.58, type: 'bolt' },
+        bow:        { name: 'Лук следопыта',    dmg: 1.20, reach: 40,  speed: 0.72, type: 'arrow' }
+      };
+      var ARMORS = {
+        cloak:   { name: 'Плащ стражника', def: 2 },
+        leather: { name: 'Кожаная броня',  def: 5 },
+        chain:   { name: 'Кольчуга',       def: 9 },
+        plate:   { name: 'Латные доспехи', def: 14 }
+      };
+      var SHOP_ITEMS = [
+        { id: 'greatsword', icon: '⚔', name: 'Меч паладина',     price: 170, kind: 'weapon', desc: 'Урон ×1.55, дальность ниже' },
+        { id: 'staff',      icon: '✦', name: 'Посох чародея',    price: 130, kind: 'weapon', desc: 'Стреляет зарядом без затрат маны' },
+        { id: 'bow',        icon: '➶', name: 'Лук следопыта',    price: 150, kind: 'weapon', desc: 'Дальний бой, урон ×1.2' },
+        { id: 'leather',    icon: '🛡', name: 'Кожаная броня',    price: 80,  kind: 'armor',   desc: 'Защита +5' },
+        { id: 'chain',      icon: '🛡', name: 'Кольчуга',         price: 160, kind: 'armor',   desc: 'Защита +9' },
+        { id: 'plate',      icon: '🛡', name: 'Латные доспехи',   price: 280, kind: 'armor',   desc: 'Защита +14' }
+      ];
+
+      // Постоянные и разовые траты золота. Сервер проверяет те же цены и лимиты.
+      var SPEND_ITEMS = [
+        { id: 'potion',   icon: '🧪', name: 'Зелье исцеления',  price: 25,  max: 999, kind: 'potion',   desc: '+1 зелье в инвентарь' },
+        { id: 'heal',     icon: '✨', name: 'Полное исцеление', price: 15,  max: 999, kind: 'heal',     desc: 'Здоровье, мана и выносливость' },
+        { id: 'hp',       icon: '❤',  name: 'Оберег жизни',     price: 120, max: 10,  kind: 'upgrade',  desc: '+20 к максимальному здоровью' },
+        { id: 'stamina',  icon: '⚡', name: 'Дыхание ветра',    price: 100, max: 10,  kind: 'upgrade',  desc: '+15 к максимальной выносливости' },
+        { id: 'crit',     icon: '🎯', name: 'Глаз охотника',    price: 140, max: 15,  kind: 'upgrade',  desc: '+1% к шансу крита' },
+        { id: 'gold',     icon: '💰', name: 'Чутьё на золото',  price: 180, max: 10,  kind: 'upgrade',  desc: '+10% золота с врагов и сундуков' },
+        { id: 'respec',   icon: '🔄', name: 'Сброс навыков',    price: 150, max: 999, kind: 'respec',   desc: 'Вернуть все вложенные очки' },
+        { id: 'teleport', icon: '🌀', name: 'Портальный камень', price: 30,  max: 999, kind: 'teleport', desc: 'Телепорт в деревню Эмберхолм' },
+        { id: 'lucky',    icon: '🎁', name: 'Сундук удачи',     price: 60,  max: 999, kind: 'lucky',    desc: 'Случайно: золото или зелье' },
+        { id: 'aura',     icon: '🔥', name: 'Аура пепла',       price: 300, max: 1,   kind: 'aura',     desc: 'Огненная аура вокруг героя' }
+      ];
+      function defaultGear() {
+        return {
+          owned: { sword: true, greatsword: false, staff: false, bow: false,
+                   cloak: true, leather: false, chain: false, plate: false },
+          weapon: 'sword', armor: 'cloak'
+        };
+      }
+      var gear = defaultGear();
+      function currentWeapon() { return WEAPONS[gear.weapon] || WEAPONS.sword; }
+
+      function ensureUpgrades() {
+        if (!player.upgrades || typeof player.upgrades !== 'object') {
+          player.upgrades = { hp: 0, stamina: 0, crit: 0, gold: 0, aura: 0 };
+        }
+        var keys = ['hp', 'stamina', 'crit', 'gold', 'aura'];
+        for (var i = 0; i < keys.length; i++) {
+          player.upgrades[keys[i]] = Math.max(0, Math.floor(Number(player.upgrades[keys[i]]) || 0));
+        }
+        player.upgrades.aura = Math.min(1, player.upgrades.aura);
+      }
+      function recalcStats(full) {
+        ensureUpgrades();
+        player.maxHp = 100 + (player.level - 1) * 13 + (player.str - 10) * 12 + player.upgrades.hp * 20;
+        player.maxMp = 60 + (player.level - 1) * 7 + (player.int - 10) * 8;
+        player.maxStamina = 100 + player.upgrades.stamina * 15;
+        if (full) {
+          player.hp = player.maxHp;
+          player.mp = player.maxMp;
+          player.stamina = player.maxStamina;
+        } else {
+          player.hp = Math.min(player.hp, player.maxHp);
+          player.mp = Math.min(player.mp, player.maxMp);
+          player.stamina = Math.min(player.stamina, player.maxStamina);
+        }
+      }
+      function critChance() {
+        return 0.07 + player.agi * 0.007 + (player.upgrades.crit || 0) * 0.01;
+      }
+      function goldMultiplier() {
+        return 1 + (player.upgrades.gold || 0) * 0.1;
+      }
+
+      var quest = { stage: 0, guardKills: 0, goal: 8, bossKills: 0, bossGoal: BOSS_DEFS.length };
+      var bossDead = [false, false, false];
+      var enemies = [];
+      var corpses = [];
+      var projectiles = [];
+      var particles = [];
+      var slashes = [];
+      var interactables = [];
+      var bossRef = null;
+      var spawnTimer = 0;
+
+      var chestPositions = [[-9, 2], [16, -16], [-20, -12], [7, -45], [-6, -44]];
+      for (var ci = 0; ci < chestPositions.length; ci++) {
+        var chx = chestPositions[ci][0], chz = chestPositions[ci][1];
+        var chest = new THREE.Group();
+        var body = mesh(new THREE.BoxGeometry(1.1, 0.6, 0.75), new THREE.MeshStandardMaterial({ color: 0x5a3c26, roughness: 0.9 }));
+        body.position.y = 0.3; chest.add(body);
+        var lidPivot = new THREE.Group();
+        lidPivot.position.set(0, 0.6, -0.36);
+        var lid = mesh(new THREE.BoxGeometry(1.14, 0.24, 0.8), new THREE.MeshStandardMaterial({ color: 0x6b4930, roughness: 0.9 }));
+        lid.position.z = 0.36; lidPivot.add(lid); chest.add(lidPivot);
+        var trim = mesh(new THREE.BoxGeometry(1.16, 0.12, 0.8), new THREE.MeshStandardMaterial({ color: 0xc9a24f, metalness: 0.8, roughness: 0.3 }));
+        trim.position.y = 0.63; chest.add(trim);
+        var lock = mesh(new THREE.BoxGeometry(0.16, 0.2, 0.08), new THREE.MeshStandardMaterial({ color: 0xe7c37a, emissive: 0x6b4c17, emissiveIntensity: 1, metalness: 0.8 }));
+        lock.position.set(0, 0.55, 0.4); chest.add(lock);
+        chest.position.set(chx, groundY(chx, chz), chz);
+        chest.rotation.y = rand(-0.5, 0.5);
+        scene.add(chest);
+        interactables.push({ kind: 'chest', pos: new THREE.Vector3(chx, 0, chz), group: chest, lid: lidPivot, opened: false, index: ci });
+      }
+      interactables.push({
+        kind: 'fire', pos: new THREE.Vector3(0, 0, 14), group: fireGroup
+      });
+
+      // ------------------------------------------------------------------
+      // Деревня, жители и подземелье
+      // ------------------------------------------------------------------
+      var villagers = [];
+      var portals = [];
+      var activeDungeon = null;
+
+      function addBox(w, h, d, mat, x, y, z, parent) {
+        var b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        b.position.set(x, y, z);
+        b.castShadow = true; b.receiveShadow = true;
+        parent.add(b);
+        return b;
+      }
+      function makePortal(x, z, color, inside) {
+        var g = new THREE.Group();
+        var stone = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.4, 3.2, 7), stoneDark);
+        stone.position.set(-1.15, 1.6, 0); g.add(stone);
+        var stone2 = stone.clone(); stone2.position.x = 1.15; g.add(stone2);
+        var arch = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.16, 6, 24, Math.PI), stoneMat);
+        arch.position.y = 3.1; g.add(arch);
+        var field = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.9), new THREE.MeshBasicMaterial({
+          color: color, transparent: true, opacity: inside ? 0.34 : 0.28,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+        }));
+        field.position.y = 1.7; g.add(field);
+        var pl = new THREE.PointLight(color, 2.4, 12, 2);
+        pl.position.y = 1.8; g.add(pl);
+        g.position.set(x, groundY(x, z), z);
+        scene.add(g);
+        portals.push({ group: g, field: field, phase: rand(0, TAU) });
+        return g;
+      }
+      function makeHouse(x, z, rot, tint) {
+        var g = new THREE.Group();
+        var wallMat = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.95, flatShading: true });
+        addBox(5.2, 2.7, 4.4, wallMat, 0, 1.35, 0, g);
+        var roof = new THREE.Mesh(new THREE.ConeGeometry(4.2, 2.1, 4), new THREE.MeshStandardMaterial({
+          color: 0x6f3f31, roughness: 0.95, flatShading: true
+        }));
+        roof.position.y = 3.6; roof.rotation.y = Math.PI / 4; roof.castShadow = true; g.add(roof);
+        addBox(1.0, 1.7, 0.12, new THREE.MeshStandardMaterial({ color: 0x4a3323, roughness: 1 }), 0, 0.85, 2.25, g);
+        var winMat = new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffa93c, emissiveIntensity: 1.5 });
+        addBox(0.7, 0.7, 0.08, winMat, -1.65, 1.6, 2.24, g);
+        addBox(0.7, 0.7, 0.08, winMat, 1.65, 1.6, 2.24, g);
+        g.position.set(x, groundY(x, z), z);
+        g.rotation.y = rot;
+        scene.add(g);
+      }
+      function makeVillager(role) {
+        var g = new THREE.Group();
+        var color = role === 'merchant' ? 0x9a6a3c : (role === 'guard' ? 0x496f92 : 0x6b7f5a);
+        var cloth = new THREE.MeshStandardMaterial({ color: color, roughness: 0.9 });
+        var skin = new THREE.MeshStandardMaterial({ color: 0xd7ad87, roughness: 0.85 });
+        var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.29, 0.5, 3, 8), cloth);
+        body.position.y = 1.05; body.castShadow = true; g.add(body);
+        var head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), skin);
+        head.position.y = 1.72; head.castShadow = true; g.add(head);
+        var hat = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.4, 8), cloth);
+        hat.position.y = 2.0; hat.castShadow = true; g.add(hat);
+        for (var s = -1; s <= 1; s += 2) {
+          var leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.42, 2, 6), new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 1 }));
+          leg.position.set(s * 0.14, 0.35, 0); leg.castShadow = true; g.add(leg);
+        }
+        if (role === 'guard') {
+          var spear = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 2.2, 6), barkMat);
+          spear.position.set(0.42, 1.2, 0); spear.rotation.z = -0.18; g.add(spear);
+        }
+        return g;
+      }
+      function spawnVillager(role, x, z) {
+        var vis = makeVillager(role);
+        vis.position.set(x, groundY(x, z), z);
+        scene.add(vis);
+        villagers.push({
+          role: role, group: vis, pos: new THREE.Vector3(x, 0, z),
+          target: new THREE.Vector3(x, 0, z), wanderT: rand(1, 5),
+          baseRot: rand(0, TAU)
+        });
+      }
+
+      // Деревня: дома, колодец, забор, лавка и жители.
+      makeHouse(VILLAGE.x - 10, VILLAGE.z - 8, 0.3, 0xc9a878);
+      makeHouse(VILLAGE.x + 9, VILLAGE.z - 7, -0.5, 0xb99b70);
+      makeHouse(VILLAGE.x - 11, VILLAGE.z + 10, 2.7, 0xc6a982);
+      makeHouse(VILLAGE.x + 8, VILLAGE.z + 11, 3.4, 0xb59a74);
+
+      var well = new THREE.Group();
+      var wellBase = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, 0.9, 12), stoneMat);
+      wellBase.position.y = 0.45; wellBase.castShadow = true; well.add(wellBase);
+      var water = new THREE.Mesh(new THREE.CircleGeometry(1.5, 16), new THREE.MeshStandardMaterial({
+        color: 0x257c8a, emissive: 0x0b3540, emissiveIntensity: 0.5, roughness: 0.15, metalness: 0.3
+      }));
+      water.rotation.x = -Math.PI / 2; water.position.y = 0.92; well.add(water);
+      for (var wp = -1; wp <= 1; wp += 2) {
+        addBox(0.16, 2.1, 0.16, barkMat, wp * 1.5, 1.9, 0, well);
+      }
+      var wellRoof = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.1, 4), new THREE.MeshStandardMaterial({ color: 0x7b4a34, roughness: 1 }));
+      wellRoof.position.y = 3.2; wellRoof.rotation.y = Math.PI / 4; well.add(wellRoof);
+      well.position.set(VILLAGE.x, groundY(VILLAGE.x, VILLAGE.z), VILLAGE.z);
+      scene.add(well);
+
+      for (var fg = 0; fg < 360; fg += 18) {
+        var fa = (fg / 360) * TAU;
+        var fx = VILLAGE.x + Math.cos(fa) * 21, fz = VILLAGE.z + Math.sin(fa) * 21;
+        if (Math.abs(fx - VILLAGE.x) < 5 && fz > VILLAGE.z + 12) continue;
+        var post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.1, 0.16), barkMat);
+        post.position.set(fx, groundY(fx, fz) + 0.55, fz); post.castShadow = true; scene.add(post);
+        var rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 1.8), barkMat);
+        rail.position.set(fx, groundY(fx, fz) + 0.7, fz + 0.9);
+        rail.rotation.y = -fa; scene.add(rail);
+      }
+
+      var stallX = VILLAGE.x + 3, stallZ = VILLAGE.z + 2;
+      var stall = new THREE.Group();
+      addBox(2.6, 0.15, 1.3, new THREE.MeshStandardMaterial({ color: 0x7a5234, roughness: 1 }), 0, 1.0, 0, stall);
+      var canopy = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1.2, 4), new THREE.MeshStandardMaterial({
+        color: 0x9b3f46, roughness: 0.95
+      }));
+      canopy.position.y = 2.7; canopy.rotation.y = Math.PI / 4; stall.add(canopy);
+      for (var sc = -1; sc <= 1; sc += 2) {
+        addBox(0.12, 2.1, 0.12, barkMat, sc * 1.15, 1.05, -0.5, stall);
+      }
+      var sign = addBox(1.9, 0.5, 0.1, new THREE.MeshStandardMaterial({
+        color: 0x3b2a1c, emissive: 0x2b1b0c, emissiveIntensity: 0.4, roughness: 1
+      }), 0, 2.25, 0.75, stall);
+      stall.position.set(stallX, groundY(stallX, stallZ), stallZ);
+      stall.rotation.y = Math.PI;
+      scene.add(stall);
+      interactables.push({ kind: 'shop', pos: new THREE.Vector3(stallX, 0, stallZ), group: stall });
+
+      spawnVillager('merchant', stallX, stallZ + 1.8);
+      spawnVillager('guard', VILLAGE.x - 4, VILLAGE.z + 5);
+      spawnVillager('guard', VILLAGE.x + 5, VILLAGE.z - 4);
+      for (var vi = 0; vi < 6; vi++) {
+        spawnVillager('villager', VILLAGE.x + rand(-15, 15), VILLAGE.z + rand(-14, 14));
+      }
+
+      // Подземелье: вход в мире и арена с мини-боссом.
+      function buildDungeon(du) {
+        var entry = makePortal(du.ex, du.ez, 0x9a6bff, false);
+        interactables.push({ kind: 'dungeonEnter', pos: new THREE.Vector3(du.ex, 0, du.ez), group: entry, dungeon: du });
+        var root = new THREE.Group();
+        var floorY = groundY(du.ix, du.iz);
+        var floor = new THREE.Mesh(new THREE.CylinderGeometry(du.radius, du.radius + 1, 0.35, 12), stoneDark);
+        floor.position.set(du.ix, floorY + 0.02, du.iz); floor.receiveShadow = true; root.add(floor);
+        for (var wi = 0; wi < 20; wi++) {
+          var wa = (wi / 20) * TAU;
+          var wx = du.ix + Math.cos(wa) * du.radius, wz = du.iz + Math.sin(wa) * du.radius;
+          var wall = new THREE.Mesh(new THREE.BoxGeometry(6.6, 4.6, 1.2), wi % 4 === 0 ? stoneMat : stoneDark);
+          wall.position.set(wx, floorY + 2.3, wz);
+          wall.rotation.y = -wa;
+          wall.castShadow = true; wall.receiveShadow = true; root.add(wall);
+        }
+        for (var pi = 0; pi < 6; pi++) {
+          var pa = (pi / 6) * TAU;
+          var px = du.ix + Math.cos(pa) * 12, pz = du.iz + Math.sin(pa) * 12;
+          var pil = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 3.4, 8), stoneMat);
+          pil.position.set(px, floorY + 1.7, pz); pil.castShadow = true; root.add(pil);
+          var torch = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 6), new THREE.MeshBasicMaterial({
+            color: 0xa56bff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false
+          }));
+          torch.position.set(px, floorY + 3.7, pz); root.add(torch);
+          var tl = new THREE.PointLight(0x9a6bff, 1.7, 12, 2);
+          tl.position.set(px, floorY + 3.7, pz); root.add(tl);
+        }
+        var runeFloor = new THREE.Mesh(new THREE.TorusGeometry(8, 0.09, 6, 60), new THREE.MeshBasicMaterial({
+          color: 0xa473ff, transparent: true, opacity: 0.55
+        }));
+        runeFloor.rotation.x = -Math.PI / 2; runeFloor.position.set(du.ix, floorY + 0.22, du.iz); root.add(runeFloor);
+        scene.add(root);
+        var exit = makePortal(du.ix, du.iz + du.radius - 5, 0x6be4ff, true);
+        interactables.push({ kind: 'dungeonExit', pos: new THREE.Vector3(du.ix, 0, du.iz + du.radius - 5), group: exit, dungeon: du });
+      }
+      for (var di = 0; di < DUNGEONS.length; di++) buildDungeon(DUNGEONS[di]);
+
+      // ------------------------------------------------------------------
+      // Звук (синтезируется через WebAudio, без файлов)
+      // ------------------------------------------------------------------
+      var actx = null;
+      function audioInit() {
+        if (actx) return;
+        try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; }
+      }
+      function beep(freq, dur, type, vol, slideTo) {
+        if (!actx) return;
+        var o = actx.createOscillator(), g = actx.createGain();
+        o.type = type || 'sine';
+        o.frequency.setValueAtTime(freq, actx.currentTime);
+        if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, actx.currentTime + dur);
+        g.gain.setValueAtTime(vol || 0.1, actx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+        o.connect(g); g.connect(actx.destination);
+        o.start(); o.stop(actx.currentTime + dur + 0.02);
+      }
+      var sound = {
+        swing: function () { beep(420, 0.14, 'sawtooth', 0.055, 130); },
+        hit: function () { beep(120, 0.12, 'square', 0.07, 60); },
+        crit: function () { beep(180, 0.18, 'square', 0.1, 70); },
+        spell: function () { beep(320, 0.28, 'sine', 0.08, 980); },
+        hurt: function () { beep(200, 0.24, 'sawtooth', 0.09, 70); },
+        potion: function () { beep(440, 0.35, 'sine', 0.08, 880); },
+        level: function () { [523, 659, 784, 1046].forEach(function (f, i) { setTimeout(function () { beep(f, 0.3, 'sine', 0.09); }, i * 90); }); },
+        open: function () { beep(260, 0.2, 'triangle', 0.07, 520); },
+        boss: function () { beep(70, 1.1, 'sawtooth', 0.12, 45); }
+      };
+
+      // ------------------------------------------------------------------
+      // Частицы и эффекты
+      // ------------------------------------------------------------------
+      function burst(pos, color, count, speed, life, size) {
+        count = count || 10; speed = speed || 3; life = life || 0.6; size = size || 0.08;
+        for (var i = 0; i < count; i++) {
+          var m = new THREE.Mesh(
+            new THREE.IcosahedronGeometry(size * rand(0.6, 1.4), 0),
+            new THREE.MeshBasicMaterial({ color: color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+          );
+          m.position.copy(pos);
+          scene.add(m);
+          particles.push({
+            mesh: m, life: life, maxLife: life,
+            vel: new THREE.Vector3(rand(-1, 1), rand(0.1, 1.2), rand(-1, 1)).normalize().multiplyScalar(rand(speed * 0.4, speed))
+          });
+        }
+      }
+      function slashEffect(pos, yaw) {
+        var mat = new THREE.MeshBasicMaterial({ color: 0xffe1a0, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+        var arc = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.07, 6, 30, Math.PI * 1.05), mat);
+        arc.position.copy(pos).add(new THREE.Vector3(0, 1.25, 0));
+        arc.rotation.set(-0.35, yaw + Math.PI / 2, 0.15);
+        scene.add(arc);
+        slashes.push({ mesh: arc, life: 0.28 });
+      }
+      function ringEffect(pos, color, radius) {
+        var mat = new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+        var ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.5, radius, 40), mat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.copy(pos); ring.position.y += 0.12;
+        scene.add(ring);
+        slashes.push({ mesh: ring, life: 0.55, grow: true });
+      }
+
+      function updateParticles(dt) {
+        for (var i = particles.length - 1; i >= 0; i--) {
+          var p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose();
+            particles.splice(i, 1); continue;
+          }
+          p.vel.y -= 7 * dt;
+          p.mesh.position.addScaledVector(p.vel, dt);
+          p.mesh.material.opacity = p.life / p.maxLife;
+          p.mesh.scale.setScalar(0.5 + p.life / p.maxLife * 0.7);
+        }
+        for (var j = slashes.length - 1; j >= 0; j--) {
+          var s = slashes[j];
+          s.life -= dt;
+          if (s.life <= 0) {
+            scene.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.dispose();
+            slashes.splice(j, 1); continue;
+          }
+          s.mesh.material.opacity = Math.max(0, s.life * 2.4);
+          if (s.grow) s.mesh.scale.multiplyScalar(1 + dt * 2.2);
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // Враги
+      // ------------------------------------------------------------------
+      var ENEMY_TYPES = {
+        wisp:   { name: 'Светляк-дух',   hp: 42,  speed: 3.1, dmg: 8,  xp: 16, gold: 6,  aggro: 15, range: 1.7, scale: 1 },
+        raider: { name: 'Разбойник',     hp: 66,  speed: 3.4, dmg: 12, xp: 24, gold: 11, aggro: 14, range: 2.0, scale: 1 },
+        golem:  { name: 'Каменный голем', hp: 120, speed: 1.9, dmg: 19, xp: 45, gold: 20, aggro: 12, range: 2.4, scale: 1 }
+      };
+
+      function spawnEnemy(type, x, z) {
+        var def = ENEMY_TYPES[type] || ENEMY_TYPES.wisp;
+        var vis = makeEnemyMesh(type);
+        var hpScale = 1 + (player.level - 1) * 0.14;
+        var e = {
+          type: type, name: def.name, vis: vis, group: vis.group, bar: vis.bar,
+          pos: new THREE.Vector3(x, groundY(x, z), z),
+          home: new THREE.Vector3(x, groundY(x, z), z),
+          hp: def.hp * hpScale, maxHp: def.hp * hpScale,
+          speed: def.speed, dmg: def.dmg * (1 + (player.level - 1) * 0.08),
+          xp: def.xp, gold: def.gold, aggro: def.aggro, range: def.range,
+          attackCd: rand(0, 1), windup: 0, flash: 0, dead: false, deathT: 0,
+          wanderT: rand(0, 3), wanderDir: new THREE.Vector3(),
+          hitCd: 0, boss: false
+        };
+        vis.group.position.copy(e.pos);
+        scene.add(vis.group);
+        enemies.push(e);
+        return e;
+      }
+
+      function spawnBoss(kind, quiet) {
+        var def = null, idx = 0;
+        for (var d = 0; d < BOSS_DEFS.length; d++) {
+          if (BOSS_DEFS[d].kind === kind) { def = BOSS_DEFS[d]; idx = d; break; }
+        }
+        if (!def || bossDead[idx]) return null;
+        var vis = makeEnemyMesh(kind);
+        var hpScale = 1 + Math.max(0, player.level - 3) * 0.06;
+        var e = {
+          type: kind, name: def.name, vis: vis, group: vis.group, bar: vis.bar,
+          pos: new THREE.Vector3(def.x, groundY(def.x, def.z), def.z),
+          home: new THREE.Vector3(def.x, groundY(def.x, def.z), def.z),
+          hp: def.hp * hpScale, maxHp: def.hp * hpScale,
+          speed: def.speed, dmg: def.dmg * (1 + Math.max(0, player.level - 3) * 0.05),
+          xp: def.xp, gold: def.gold, aggro: 38, range: kind === 'warden' ? 3.2 : 2.4,
+          attackCd: 1.2, windup: 0, flash: 0, dead: false, deathT: 0,
+          wanderT: 0, wanderDir: new THREE.Vector3(), hitCd: 0,
+          boss: true, bossKind: kind, bossIndex: idx, color: def.color,
+          specialCd: rand(2.5, 4.5), phase2: false
+        };
+        vis.group.position.copy(e.pos);
+        scene.add(vis.group);
+        enemies.push(e);
+        if (!quiet) {
+          shake = Math.max(shake, 1.2);
+          ringEffect(e.pos, def.color, 6);
+          burst(new THREE.Vector3(e.pos.x, e.pos.y + 2, e.pos.z), def.color, 38, 6, 1.1, 0.14);
+          toast(def.name.toUpperCase() + ' ПРОБУДИЛСЯ!', 'red');
+          sound.boss();
+        }
+        return e;
+      }
+
+      function spawnAllBosses(quiet) {
+        for (var d = 0; d < BOSS_DEFS.length; d++) spawnBoss(BOSS_DEFS[d].kind, quiet);
+      }
+
+      function spawnMiniBoss(du) {
+        var vis = makeEnemyMesh('shade');
+        var hpScale = 1 + Math.max(0, player.level - 3) * 0.05;
+        var e = {
+          type: 'shade', name: 'Тень подземелья', vis: vis, group: vis.group, bar: vis.bar,
+          pos: new THREE.Vector3(du.ix, groundY(du.ix, du.iz), du.iz - 5),
+          home: new THREE.Vector3(du.ix, groundY(du.ix, du.iz), du.iz - 5),
+          hp: 260 * hpScale, maxHp: 260 * hpScale,
+          speed: 3.5, dmg: 17 * hpScale, xp: 110, gold: 95,
+          aggro: 32, range: 2.6, attackCd: 1, windup: 0, flash: 0,
+          dead: false, deathT: 0, wanderT: 0, wanderDir: new THREE.Vector3(), hitCd: 0,
+          boss: true, bossKind: 'shade', bossIndex: -1, color: 0xa56bff,
+          elite: true, noQuest: true, dungeon: du,
+          specialCd: rand(2, 3.5), phase2: false
+        };
+        vis.group.scale.setScalar(0.82);
+        vis.group.position.copy(e.pos);
+        scene.add(vis.group);
+        enemies.push(e);
+        ringEffect(e.pos, 0xa56bff, 5);
+        burst(new THREE.Vector3(e.pos.x, e.pos.y + 2, e.pos.z), 0xc9a2ff, 30, 5, 0.9, 0.12);
+        toast('ТЕНЬ ПОДЗЕМЕЛЬЯ ВЫШЛА НА СВЕТ!', 'red');
+        sound.boss();
+        return e;
+      }
+
+      function clearDungeon(du) {
+        for (var i = enemies.length - 1; i >= 0; i--) {
+          if (enemies[i].dungeon === du) {
+            scene.remove(enemies[i].group);
+            disposeGeometries(enemies[i].group);
+            enemies.splice(i, 1);
+          }
+        }
+        for (var j = interactables.length - 1; j >= 0; j--) {
+          if (interactables[j].kind === 'chest' && interactables[j].dungeon === du) {
+            scene.remove(interactables[j].group);
+            interactables.splice(j, 1);
+          }
+        }
+      }
+      function spawnDungeonReward(du) {
+        var rx = du.ix, rz = du.iz - 5;
+        var chest = new THREE.Group();
+        var body = mesh(new THREE.BoxGeometry(1.4, 0.8, 1.0), new THREE.MeshStandardMaterial({ color: 0x4a3150, roughness: 0.85 }));
+        body.position.y = 0.4; chest.add(body);
+        var lidPivot = new THREE.Group();
+        lidPivot.position.set(0, 0.8, -0.48);
+        var lid = mesh(new THREE.BoxGeometry(1.45, 0.3, 1.05), new THREE.MeshStandardMaterial({ color: 0x6a4372, roughness: 0.8 }));
+        lid.position.z = 0.48; lidPivot.add(lid); chest.add(lidPivot);
+        var trim = mesh(new THREE.BoxGeometry(1.5, 0.14, 1.05), new THREE.MeshStandardMaterial({
+          color: 0xb77cff, emissive: 0x6a3bb0, emissiveIntensity: 1.4, metalness: 0.6, roughness: 0.3
+        }));
+        trim.position.y = 0.82; chest.add(trim);
+        chest.position.set(rx, groundY(rx, rz), rz);
+        scene.add(chest);
+        interactables.push({
+          kind: 'chest', pos: new THREE.Vector3(rx, 0, rz), group: chest, lid: lidPivot,
+          opened: false, reward: du.reward, dungeon: du
+        });
+      }
+      function spawnDungeonEncounter(du) {
+        clearDungeon(du);
+        for (var i = 0; i < 4; i++) {
+          var a = (i / 4) * TAU + rand(-0.3, 0.3);
+          var x = du.ix + Math.cos(a) * rand(9, 15);
+          var z = du.iz + Math.sin(a) * rand(9, 15);
+          var mob = spawnEnemy(i % 2 === 0 ? 'wisp' : 'raider', x, z);
+          mob.dungeon = du;
+        }
+        var di = DUNGEONS.indexOf(du);
+        if (di < 0 || !dungeonCleared[di]) spawnMiniBoss(du);
+      }
+      function enterDungeon(du) {
+        if (activeDungeon) return;
+        activeDungeon = du;
+        player.pos.set(du.ix, groundY(du.ix, du.iz), du.iz + du.radius - 7);
+        player.vel.set(0, 0, 0);
+        cameraYaw = Math.PI;
+        updateChunks(true);
+        spawnDungeonEncounter(du);
+        toast('Вы вошли: ' + du.name, 'cyan');
+        ringEffect(player.pos, 0x9a6bff, 4);
+      }
+      function leaveDungeon(du) {
+        clearDungeon(du);
+        activeDungeon = null;
+        player.pos.set(du.ex, groundY(du.ex, du.ez), du.ez + 3);
+        player.vel.set(0, 0, 0);
+        updateChunks(true);
+        toast('Вы вышли из подземелья', 'cyan');
+      }
+
+      function killEnemy(e) {
+        if (e.dead) return;
+        e.dead = true;
+        e.deathT = 0;
+        e.bar.visible = false;
+        player.kills++;
+        gainXp(e.xp);
+        var earned = Math.max(1, Math.round(e.gold * goldMultiplier()));
+        player.gold += earned;
+        if (Math.random() < (e.boss ? 1 : 0.13)) player.potions++;
+        var pos = new THREE.Vector3(e.pos.x, e.pos.y + 1, e.pos.z);
+        burst(pos, e.boss ? 0xff5f80 : (e.type === 'wisp' ? 0x8de8ff : 0xffb46b), e.boss ? 60 : 16, e.boss ? 8 : 4.5, 0.9, e.boss ? 0.18 : 0.09);
+        floater('+' + earned + ' зол.', pos, 'dmg');
+        if (e.boss) {
+          shake = 2;
+          ringEffect(e.pos, e.color, 9);
+          burst(new THREE.Vector3(e.pos.x, e.pos.y + 2.5, e.pos.z), e.color, 70, 9, 1.3, 0.19);
+          if (e.noQuest) {
+            toast('Мини-босс повержен! Заберите награду в сундуке', 'gold');
+            if (e.dungeon) {
+              var di = DUNGEONS.indexOf(e.dungeon);
+              if (di >= 0) dungeonCleared[di] = true;
+              spawnDungeonReward(e.dungeon);
+            }
+          } else {
+            quest.bossKills++;
+            bossDead[e.bossIndex] = true;
+            if (quest.bossKills >= quest.bossGoal) {
+              quest.stage = 2;
+              toast('Все хранители пали!', 'gold');
+              setTimeout(function () { if (state === 'playing') showWin(); }, 1600);
+            } else {
+              toast('Хранитель повержен · ' + quest.bossKills + '/' + quest.bossGoal, 'gold');
+            }
+          }
+        } else if (quest.stage === 0) {
+          quest.guardKills++;
+          if (quest.guardKills >= quest.goal) {
+            quest.stage = 1;
+            toast('Три хранителя пробудились в руинах!', 'red');
+            spawnAllBosses(true);
+            sound.boss();
+            shake = Math.max(shake, 1.3);
+          } else {
+            toast('Страж повержен · ' + quest.guardKills + '/' + quest.goal, 'cyan');
+          }
+        }
+        updateQuestUI();
+      }
+
+      function damageEnemy(e, amount, crit, kind) {
+        if (e.dead) return;
+        e.hp -= amount;
+        e.flash = 0.16;
+        var p = new THREE.Vector3(e.pos.x, e.pos.y + (e.boss ? 2.6 : 1.6), e.pos.z);
+        floater(String(Math.round(amount)), p, crit ? 'crit' : 'dmg');
+        burst(p, crit ? 0xff9a5c : (kind === 'spell' ? 0x8de8ff : 0xffdf9a), crit ? 14 : 7, 3.2, 0.45, 0.07);
+        if (crit) player.crits++;
+        sound.hit();
+        if (e.hp <= 0) killEnemy(e);
+      }
+
+      function gainXp(amount) {
+        player.xp += amount;
+        while (player.xp >= player.xpNext) {
+          player.xp -= player.xpNext;
+          player.level++;
+          player.xpNext = Math.round(player.xpNext * 1.32 + 24);
+          player.skillPoints++;
+          recalcStats(true);
+          toast('Уровень ' + player.level + '! +1 очко навыка', 'gold');
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.5, player.pos.z), 0xe7c37a, 30, 5, 1, 0.1);
+          sound.level();
+        }
+      }
+
+      function damagePlayer(amount, sourcePos) {
+        if (state !== 'playing' || player.invuln > 0 || player.dodgeT > 0) return;
+        var reduce = eDefense();
+        var real = Math.max(1, Math.round(amount - reduce));
+        player.hp -= real;
+        player.invuln = 0.55;
+        shake = Math.max(shake, 0.45);
+        flashHurt();
+        floater('-' + real, new THREE.Vector3(player.pos.x, player.pos.y + 2.3, player.pos.z), 'crit');
+        if (sourcePos) {
+          var d = new THREE.Vector3().subVectors(player.pos, sourcePos).setY(0).normalize();
+          player.vel.addScaledVector(d, 5);
+        }
+        sound.hurt();
+        if (player.hp <= 0) {
+          player.hp = 0;
+          player.deaths++;
+          die();
+        }
+      }
+
+      function eDefense() {
+        var armor = ARMORS[gear.armor] || ARMORS.cloak;
+        return 2 + Math.floor(player.level * 0.8) + armor.def;
+      }
+      function meleeDamage() {
+        return Math.round((9 + player.str * 1.7 + player.level * 2.2) * currentWeapon().dmg);
+      }
+      function spellDamage() {
+        return Math.round((14 + player.int * 2.0 + player.level * 1.5) *
+          (gear.weapon === 'staff' ? 1.15 : 1));
+      }
+
+      function spawnPlayerShot(kind, dir, dmg) {
+        var arrow = kind === 'bow';
+        var geo = arrow ? new THREE.CylinderGeometry(0.035, 0.035, 1.1, 5) :
+          new THREE.IcosahedronGeometry(0.21, 1);
+        var mat = arrow ? new THREE.MeshStandardMaterial({
+          color: 0xc9a06a, emissive: 0x4a2f12, emissiveIntensity: 0.6, roughness: 0.8
+        }) : new THREE.MeshStandardMaterial({
+          color: 0xd8b3ff, emissive: 0x8a4dff, emissiveIntensity: 3, roughness: 0.15
+        });
+        var m = new THREE.Mesh(geo, mat);
+        if (arrow) m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        var start = new THREE.Vector3(player.pos.x, player.pos.y + 1.45, player.pos.z).addScaledVector(dir, 0.9);
+        m.position.copy(start);
+        scene.add(m);
+        var light = new THREE.PointLight(arrow ? 0xe7c37a : 0xb488ff, 1.7, 7, 2);
+        m.add(light);
+        projectiles.push({
+          mesh: m, vel: dir.clone().normalize().multiplyScalar(arrow ? 34 : 24),
+          life: arrow ? 1.5 : 1.9, trail: 0, dmg: dmg,
+          color: arrow ? 0xe7c37a : 0xb488ff
+        });
+      }
+
+      // ------------------------------------------------------------------
+      // Действия игрока
+      // ------------------------------------------------------------------
+      function playerAttack() {
+        if (player.attackCd > 0 || player.dodgeT > 0) return;
+        var w = currentWeapon();
+        player.attackCd = w.speed;
+        var dir = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+        if (w.type !== 'melee') {
+          player.attackAnim = 0.3;
+          sound.spell();
+          spawnPlayerShot(w.type, dir, meleeDamage());
+          burst(new THREE.Vector3(player.pos.x + dir.x, player.pos.y + 1.5, player.pos.z + dir.z),
+            w.type === 'bow' ? 0xe7c37a : 0xb488ff, 7, 1.4, 0.3, 0.05);
+          return;
+        }
+        player.attackAnim = 0.36;
+        sound.swing();
+        slashEffect(player.pos, player.yaw);
+        var hitAny = false;
+        var reach = w.reach;
+        for (var i = 0; i < enemies.length; i++) {
+          var e = enemies[i];
+          if (e.dead) continue;
+          var to = new THREE.Vector3().subVectors(e.pos, player.pos).setY(0);
+          var dist = to.length();
+          if (dist > reach + (e.boss ? 0.5 : 0)) continue;
+          to.normalize();
+          if (to.dot(dir) < 0.05) continue;
+          var crit = Math.random() < critChance();
+          damageEnemy(e, meleeDamage() * (crit ? 2 : 1), crit, 'melee');
+          hitAny = true;
+        }
+        if (hitAny) shake = Math.max(shake, 0.18);
+      }
+
+      function playerSpell() {
+        if (player.spellCd > 0 || player.mp < 12 || player.dodgeT > 0) return;
+        player.spellCd = 0.68;
+        player.mp -= 12;
+        player.spells++;
+        sound.spell();
+        var dir = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+        var start = new THREE.Vector3(player.pos.x, player.pos.y + 1.45, player.pos.z).addScaledVector(dir, 0.9);
+        var m = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.24, 1),
+          new THREE.MeshStandardMaterial({ color: 0xb7f3ff, emissive: 0x2fc9f5, emissiveIntensity: 3.2, roughness: 0.1 })
+        );
+        m.position.copy(start);
+        scene.add(m);
+        var light = new THREE.PointLight(0x6be4ff, 2.2, 8, 2);
+        m.add(light);
+        projectiles.push({ mesh: m, vel: dir.multiplyScalar(24), life: 1.7, trail: 0, dmg: spellDamage(), color: 0x6be4ff });
+      }
+
+      function playerDodge(moveDir) {
+        if (player.dodgeCd > 0 || player.stamina < 25 || player.dodgeT > 0) return;
+        player.stamina -= 25;
+        player.dodgeCd = 0.9;
+        player.dodgeT = 0.32;
+        player.invuln = 0.45;
+        player.dodgeDir.copy(moveDir.lengthSq() > 0.01 ? moveDir : new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw))).normalize();
+        burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.4, player.pos.z), 0x9be8ff, 10, 2.5, 0.4, 0.07);
+      }
+
+      function usePotion() {
+        if (player.potions <= 0 || player.hp >= player.maxHp) return;
+        player.potions--;
+        var heal = Math.round(player.maxHp * 0.45);
+        player.hp = Math.min(player.maxHp, player.hp + heal);
+        floater('+' + heal, new THREE.Vector3(player.pos.x, player.pos.y + 2.2, player.pos.z), 'heal');
+        burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), 0x6fe3a0, 14, 2.5, 0.7, 0.07);
+        sound.potion();
+        updateHUD();
+      }
+
+      function interact() {
+        var best = null, bestD = 3.5;
+        for (var i = 0; i < interactables.length; i++) {
+          var it = interactables[i];
+          if (it.kind === 'chest' && it.opened) continue;
+          var d = Math.hypot(player.pos.x - it.pos.x, player.pos.z - it.pos.z);
+          if (d < bestD) { bestD = d; best = it; }
+        }
+        if (!best) return;
+        if (best.kind === 'fire') {
+          player.hp = player.maxHp;
+          player.mp = player.maxMp;
+          player.stamina = player.maxStamina;
+          toast('У костра: здоровье и мана восстановлены', 'gold');
+          burst(new THREE.Vector3(best.pos.x, best.pos.y + 1, best.pos.z), 0xffb35c, 20, 3, 0.9, 0.09);
+          sound.open();
+        } else if (best.kind === 'chest') {
+          best.opened = true;
+          best.lid.rotation.x = -1.9;
+          var g = Math.round((best.reward || randInt(24, 58)) * goldMultiplier());
+          var potionFound = Math.random() < 0.65;
+          player.gold += g;
+          if (potionFound) player.potions++;
+          if (best.dungeon) {
+            var di = DUNGEONS.indexOf(best.dungeon);
+            if (di >= 0) dungeonCleared[di] = true;
+            toast('Награда подземелья: +' + g + ' золота!', 'gold');
+          } else {
+            toast('Сундук: +' + g + ' золота' + (potionFound ? ' и зелье' : ''), 'gold');
+          }
+          burst(new THREE.Vector3(best.pos.x, best.pos.y + 0.8, best.pos.z), 0xe7c37a, 22, 3.5, 0.9, 0.09);
+          sound.open();
+        } else if (best.kind === 'shop') {
+          openPanel('shopPanel');
+          return;
+        } else if (best.kind === 'dungeonEnter') {
+          enterDungeon(best.dungeon);
+          updateHUD();
+          return;
+        } else if (best.kind === 'dungeonExit') {
+          leaveDungeon(best.dungeon);
+          updateHUD();
+          return;
+        }
+        updateHUD();
+      }
+
+      // ------------------------------------------------------------------
+      // Обновление игрового мира
+      // ------------------------------------------------------------------
+      var keys = {};
+      var moveVec = new THREE.Vector3();
+
+      function updatePlayer(dt) {
+        var f = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+        var s = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+        var forward = new THREE.Vector3(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
+        var right = new THREE.Vector3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
+        moveVec.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, s);
+        if (moveVec.lengthSq() > 0.01) moveVec.normalize();
+
+        var speed = 5.4 + (player.agi - 8) * 0.12;
+        if (player.dodgeT > 0) {
+          player.dodgeT -= dt;
+          player.vel.copy(player.dodgeDir).multiplyScalar(17 + (player.agi - 8) * 0.4);
+          if (Math.random() < 0.6) burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.5, player.pos.z), 0x7fd8ff, 1, 0.8, 0.35, 0.06);
+        } else {
+          var target = new THREE.Vector3().copy(moveVec).multiplyScalar(speed);
+          player.vel.x = lerp(player.vel.x, target.x, 1 - Math.exp(-12 * dt));
+          player.vel.z = lerp(player.vel.z, target.z, 1 - Math.exp(-12 * dt));
+        }
+        player.pos.addScaledVector(player.vel, dt);
+        // Границы мира больше нет — чанки подгружаются вокруг игрока.
+        player.pos.y = lerp(player.pos.y, groundY(player.pos.x, player.pos.z), 1 - Math.exp(-14 * dt));
+
+        if (player.dodgeT <= 0 && moveVec.lengthSq() > 0.01) {
+          var wantYaw = Math.atan2(moveVec.x, moveVec.z);
+          var diff = ((wantYaw - player.yaw + Math.PI * 3) % TAU) - Math.PI;
+          player.yaw += diff * (1 - Math.exp(-14 * dt));
+        }
+        heroGroup.position.copy(player.pos);
+        heroGroup.rotation.y = player.yaw;
+
+        auraGroup.visible = !!(player.aura && player.upgrades.aura > 0);
+        if (auraGroup.visible) {
+          auraGroup.position.copy(player.pos);
+          auraRing.rotation.z += dt * 1.1;
+          auraPoints.rotation.y -= dt * 0.9;
+          auraRing.material.opacity = 0.55 + Math.sin(time * 3) * 0.16;
+          auraLight.intensity = 1.35 + Math.sin(time * 4) * 0.35;
+        }
+
+        // Анимация конечностей
+        var moving = Math.min(1, player.vel.length() / 5);
+        var cycle = time * 10 * Math.max(0.25, moving);
+        var swing = Math.sin(cycle) * 0.6 * moving;
+        var pv = heroVis.parts;
+        pv.legL.rotation.x = swing;
+        pv.legR.rotation.x = -swing;
+        pv.armL.rotation.x = -swing * 0.7;
+        if (player.attackAnim > 0) {
+          player.attackAnim -= dt;
+          var pa = 1 - player.attackAnim / 0.36;
+          pv.armR.rotation.x = -2.3 * Math.sin(pa * Math.PI);
+          pv.armR.rotation.z = -0.8 * Math.sin(pa * Math.PI);
+          pv.sword.rotation.x = -0.35 - 1.1 * Math.sin(pa * Math.PI);
+        } else {
+          pv.armR.rotation.x = lerp(pv.armR.rotation.x, swing * 0.55 + (player.dodgeT > 0 ? -0.8 : 0), 0.2);
+          pv.armR.rotation.z = lerp(pv.armR.rotation.z, 0, 0.2);
+          pv.sword.rotation.x = lerp(pv.sword.rotation.x, -0.35, 0.2);
+        }
+        pv.cloak.rotation.x = -0.08 - moving * 0.16 - Math.sin(time * 3) * 0.03;
+        pv.emblem.material.emissiveIntensity = 1.8 + Math.sin(time * 3) * 0.5;
+
+        player.attackCd = Math.max(0, player.attackCd - dt);
+        player.spellCd = Math.max(0, player.spellCd - dt);
+        player.dodgeCd = Math.max(0, player.dodgeCd - dt);
+        player.invuln = Math.max(0, player.invuln - dt);
+        player.stamina = Math.min(player.maxStamina, player.stamina + (player.dodgeT > 0 ? 0 : 17 * dt));
+        player.mp = Math.min(player.maxMp, player.mp + 3.2 * dt);
+
+        if (player.hp < player.maxHp && time % 4 < dt) player.hp = Math.min(player.maxHp, player.hp + 1.5);
+      }
+
+      function updateEnemies(dt) {
+        for (var i = enemies.length - 1; i >= 0; i--) {
+          var e = enemies[i];
+          if (e.dead) {
+            e.deathT += dt;
+            var k = Math.max(0, 1 - e.deathT / 0.55);
+            e.group.scale.setScalar(k);
+            e.group.position.y = e.pos.y - (1 - k) * 0.6;
+            if (e.deathT > 0.6) {
+              scene.remove(e.group);
+              disposeGeometries(e.group);
+              enemies.splice(i, 1);
+              if (e === bossRef) bossRef = null;
+            }
+            continue;
+          }
+          var toPlayer = new THREE.Vector3().subVectors(player.pos, e.pos).setY(0);
+          var dist = toPlayer.length();
+          var dir = toPlayer.clone().normalize();
+          var chasing = dist < e.aggro && state === 'playing';
+
+          e.attackCd = Math.max(0, e.attackCd - dt);
+          e.hitCd = Math.max(0, e.hitCd - dt);
+          e.flash = Math.max(0, e.flash - dt);
+          if (e.vis.glowMat) e.vis.glowMat.emissiveIntensity = (e.flash > 0 ? 7 : (e.boss && e.phase2 ? 4.2 : 2.4)) + Math.sin(time * 4 + i) * 0.3;
+
+          if (e.windup > 0) {
+            e.windup -= dt;
+            if (e.windup <= 0) {
+              var d2 = new THREE.Vector3().subVectors(player.pos, e.pos).setY(0).length();
+              if (d2 < e.range + 1.0 && state === 'playing') damagePlayer(e.dmg, e.pos);
+              e.attackCd = e.boss ? 1.5 : rand(1.1, 1.9);
+              if (e.vis.parts.armR) e.vis.parts.armR.rotation.x = 0;
+            }
+          } else if (chasing && dist > e.range * 0.8) {
+            var sp = e.speed * (e.boss && e.phase2 ? 1.35 : 1);
+            e.pos.addScaledVector(dir, sp * dt);
+          } else if (chasing && dist <= e.range && e.attackCd <= 0) {
+            e.windup = e.boss ? 0.75 : 0.42;
+            if (e.vis.parts.armR) e.vis.parts.armR.rotation.x = 1.6;
+            if (e.type === 'wisp') ringEffect(e.pos, 0x6be4ff, 1.2);
+          } else if (!chasing) {
+            e.wanderT -= dt;
+            if (e.wanderT <= 0) {
+              e.wanderT = rand(1.5, 4);
+              e.wanderDir.set(rand(-1, 1), 0, rand(-1, 1)).normalize();
+              if (e.pos.distanceTo(e.home) > 8) e.wanderDir.subVectors(e.home, e.pos).setY(0).normalize();
+            }
+            e.pos.addScaledVector(e.wanderDir, e.speed * 0.28 * dt);
+          }
+
+          e.pos.y = groundY(e.pos.x, e.pos.z);
+          // Расталкивание врагов
+          for (var j = 0; j < enemies.length; j++) {
+            var o = enemies[j];
+            if (o === e || o.dead) continue;
+            var dd = new THREE.Vector3().subVectors(e.pos, o.pos).setY(0);
+            var dl = dd.length();
+            var minD = e.boss ? 2.2 : 1.1;
+            if (dl > 0.01 && dl < minD) e.pos.addScaledVector(dd.normalize(), (minD - dl) * dt * 3);
+          }
+          e.group.position.copy(e.pos);
+          if (dist > 0.1 && e.type !== 'wisp') {
+            var want = Math.atan2(dir.x, dir.z);
+            var df = ((want - e.group.rotation.y + Math.PI * 3) % TAU) - Math.PI;
+            e.group.rotation.y += df * (1 - Math.exp(-8 * dt));
+          }
+
+          // Анимация
+          var v = e.vis.parts;
+          if (e.type === 'wisp') {
+            e.group.position.y += Math.sin(time * 2.6 + i) * 0.18;
+            v.ring.rotation.z += dt * 1.3;
+            v.ring2.rotation.y += dt * 1.8;
+          } else if (e.type === 'golem') {
+            var w = Math.sin(time * 4 + i) * 0.25 * (chasing ? 1 : 0.3);
+            v.legL.rotation.x = w; v.legR.rotation.x = -w;
+            v.armL.rotation.x = -w * 0.7; v.armR.rotation.x = w * 0.7;
+          } else {
+            var w2 = Math.sin(time * 7 + i) * 0.4 * (chasing ? 1 : 0.2);
+            if (v.legL) v.legL.rotation.x = w2;
+            if (v.legR) v.legR.rotation.x = -w2;
+          }
+          if (e.boss) {
+            if (!e.phase2 && e.hp < e.maxHp * 0.5) {
+              e.phase2 = true;
+              toast(e.name + ' в ярости!', 'red');
+              ringEffect(e.pos, e.color, 7);
+              burst(new THREE.Vector3(e.pos.x, e.pos.y + 2, e.pos.z), e.color, 26, 5, 0.9, 0.11);
+              shake = 1;
+            }
+            e.specialCd -= dt;
+            if (e.specialCd <= 0 && chasing) {
+              e.specialCd = (e.phase2 ? 3.2 : 5.2) + rand(0, 1);
+              if (e.bossKind === 'shade') {
+                // Мгновенный рывок за спину игроку и удар из тени
+                var behind = new THREE.Vector3(player.pos.x - dir.x * 3.1, 0, player.pos.z - dir.z * 3.1);
+                burst(new THREE.Vector3(e.pos.x, e.pos.y + 1.8, e.pos.z), 0xa56bff, 28, 5, 0.8, 0.12);
+                e.pos.set(behind.x, groundY(behind.x, behind.z), behind.z);
+                ringEffect(e.pos, 0xa56bff, 3.4);
+                burst(new THREE.Vector3(e.pos.x, e.pos.y + 1.8, e.pos.z), 0xc9a2ff, 34, 6, 0.9, 0.13);
+                e.attackCd = 0.3;
+                e.windup = 0.35;
+                shake = Math.max(shake, 0.5);
+              } else if (e.bossKind === 'ember') {
+                // Огненный снаряд
+                var startF = new THREE.Vector3(e.pos.x, e.pos.y + 2.6, e.pos.z);
+                var aim = new THREE.Vector3().subVectors(player.pos, e.pos).setY(0).normalize();
+                spawnHostileProjectile(startF, aim, e.dmg * 0.85, e.color);
+                burst(startF, 0xffb45e, 16, 4, 0.7, 0.1);
+              } else {
+                ringEffect(e.pos, e.color, 5.5);
+                if (dist < 6.2) damagePlayer(e.dmg * 0.75, e.pos);
+                shake = Math.max(shake, 0.6);
+              }
+            }
+            if (e.vis.parts.cape) e.vis.parts.cape.rotation.x = -0.1 + Math.sin(time * 2.5) * 0.06;
+            if (e.vis.parts.blades) {
+              for (var bi = 0; bi < e.vis.parts.blades.length; bi++) {
+                var bl2 = e.vis.parts.blades[bi];
+                bl2.rotation.y += dt * (e.phase2 ? 3.4 : 1.8);
+                bl2.position.y = 2.35 + Math.sin(time * 2.5 + bi * 2) * 0.28;
+              }
+            }
+            if (e.vis.parts.ring) e.vis.parts.ring.rotation.z += dt * 1.4;
+            if (e.vis.parts.shards) {
+              for (var si = 0; si < e.vis.parts.shards.length; si++) {
+                var ang2 = time * (e.phase2 ? 2.2 : 1.1) + (si / e.vis.parts.shards.length) * TAU;
+                var sh2 = e.vis.parts.shards[si];
+                sh2.position.set(Math.cos(ang2) * 1.7, 3.4 + Math.sin(time * 2 + si) * 0.35, Math.sin(ang2) * 1.7);
+                sh2.rotation.y += dt * 2;
+              }
+            }
+            if (e.vis.parts.flames) {
+              for (var fi = 0; fi < e.vis.parts.flames.length; fi++) {
+                e.vis.parts.flames[fi].scale.y = 0.8 + Math.sin(time * 9 + fi * 2) * 0.25;
+              }
+            }
+          }
+
+          e.bar.visible = e.boss ? dist < 46 : (dist < 22 && e.hp < e.maxHp);
+          setHealthBar(e.bar, e.hp / e.maxHp);
+          e.bar.quaternion.copy(camera.quaternion);
+        }
+      }
+
+      function spawnHostileProjectile(start, dir, dmg, color) {
+        var m = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.3, 1),
+          new THREE.MeshStandardMaterial({ color: 0xffe0a0, emissive: color, emissiveIntensity: 3.4, roughness: 0.2 })
+        );
+        m.position.copy(start);
+        var light = new THREE.PointLight(color, 2.6, 9, 2);
+        m.add(light);
+        scene.add(m);
+        projectiles.push({
+          mesh: m, vel: dir.clone().normalize().multiplyScalar(15), life: 2.4,
+          trail: 0, dmg: dmg, hostile: true, color: color
+        });
+      }
+
+      function updateProjectiles(dt) {
+        for (var i = projectiles.length - 1; i >= 0; i--) {
+          var p = projectiles[i];
+          p.life -= dt;
+          p.mesh.position.addScaledVector(p.vel, dt);
+          p.trail -= dt;
+          if (p.trail <= 0) {
+            p.trail = 0.045;
+            burst(p.mesh.position, p.color || 0x6be4ff, 1, 0.3, 0.3, 0.055);
+          }
+          var hit = false;
+          if (p.hostile) {
+            var pd = Math.hypot(
+              p.mesh.position.x - player.pos.x,
+              p.mesh.position.z - player.pos.z,
+              (p.mesh.position.y - (player.pos.y + 1.3)) * 0.7
+            );
+            if (pd < 1.15) {
+              damagePlayer(p.dmg, p.mesh.position);
+              ringEffect(new THREE.Vector3(p.mesh.position.x, player.pos.y + 0.1, p.mesh.position.z), p.color, 1.7);
+              burst(p.mesh.position, p.color, 18, 4, 0.7, 0.1);
+              hit = true;
+            }
+          } else {
+            for (var j = 0; j < enemies.length; j++) {
+              var e = enemies[j];
+              if (e.dead) continue;
+              var radius = e.boss ? 2.4 : 1.0;
+              var dy = p.mesh.position.y - (e.pos.y + (e.boss ? 2.4 : 1.4));
+              var d = Math.hypot(p.mesh.position.x - e.pos.x, p.mesh.position.z - e.pos.z, dy * 0.6);
+              if (d < radius) {
+                var crit = Math.random() < 0.05 + player.agi * 0.005;
+                damageEnemy(e, p.dmg * (crit ? 1.7 : 1), crit, 'spell');
+                ringEffect(new THREE.Vector3(p.mesh.position.x, e.pos.y + 0.1, p.mesh.position.z), 0x8de8ff, 1.4);
+                hit = true;
+                break;
+              }
+            }
+          }
+          if (hit || p.life <= 0) {
+            if (!hit) burst(p.mesh.position, p.color || 0x6be4ff, 6, 2, 0.4, 0.06);
+            scene.remove(p.mesh);
+            p.mesh.geometry.dispose(); p.mesh.material.dispose();
+            projectiles.splice(i, 1);
+          }
+        }
+      }
+
+      function updateSpawns(dt) {
+        // Далекие враги не копятся в бесконечном мире.
+        for (var r = enemies.length - 1; r >= 0; r--) {
+          var far = enemies[r];
+          if (!far.boss && !far.dead && far.pos.distanceTo(player.pos) > 105) {
+            scene.remove(far.group);
+            disposeGeometries(far.group);
+            enemies.splice(r, 1);
+          }
+        }
+        spawnTimer -= dt;
+        var aliveNormals = 0;
+        for (var i = 0; i < enemies.length; i++) if (!enemies[i].dead && !enemies[i].boss) aliveNormals++;
+        if (spawnTimer <= 0 && aliveNormals < 14 && quest.stage < 2) {
+          spawnTimer = rand(3, 6);
+          var a = rand(0, TAU), radius = rand(20, 46);
+          var x = player.pos.x + Math.cos(a) * radius;
+          var z = player.pos.z + Math.sin(a) * radius;
+          var roll = Math.random();
+          var type = roll < 0.42 ? 'wisp' : (roll < 0.82 ? 'raider' : 'golem');
+          if (player.level < 2 && type === 'golem') type = 'wisp';
+          spawnEnemy(type, x, z);
+          burst(new THREE.Vector3(x, groundY(x, z) + 1, z), 0x9a7cff, 12, 3, 0.7, 0.08);
+        }
+      }
+
+      function updateVillagers(dt) {
+        for (var i = 0; i < villagers.length; i++) {
+          var v = villagers[i];
+          v.wanderT -= dt;
+          if (v.wanderT <= 0) {
+            v.wanderT = rand(2.5, 7);
+            var a = rand(0, TAU);
+            var radius = v.role === 'merchant' ? 2 : (v.role === 'guard' ? 11 : 15);
+            var ox = v.role === 'merchant' ? 3 : 0;
+            var oz = v.role === 'merchant' ? 4 : 0;
+            v.target.set(VILLAGE.x + ox + Math.cos(a) * radius, 0, VILLAGE.z + oz + Math.sin(a) * radius);
+          }
+          var to = new THREE.Vector3().subVectors(v.target, v.pos).setY(0);
+          var d = to.length();
+          if (d > 0.35) {
+            var step = Math.min(d, dt * (v.role === 'guard' ? 1.5 : 1.05));
+            to.normalize();
+            v.pos.addScaledVector(to, step);
+            var want = Math.atan2(to.x, to.z);
+            var diff = ((want - v.group.rotation.y + Math.PI * 3) % TAU) - Math.PI;
+            v.group.rotation.y += diff * (1 - Math.exp(-5 * dt));
+          }
+          v.group.position.set(v.pos.x, groundY(v.pos.x, v.pos.z) + Math.sin(time * 2.4 + i) * 0.035, v.pos.z);
+        }
+      }
+
+      function updateAmbient(dt) {
+        wind.value = time;
+        updateVillagers(dt);
+        for (var po = 0; po < portals.length; po++) {
+          var pr = portals[po];
+          pr.field.material.opacity = 0.24 + Math.sin(time * 2.3 + pr.phase) * 0.09;
+          pr.group.rotation.y = Math.sin(time * 0.55 + pr.phase) * 0.07;
+        }
+        if (Math.hypot(player.pos.x - ffCenter.x, player.pos.z - ffCenter.y) > 30) reseedFireflies();
+        for (var i = 0; i < FF_COUNT; i++) {
+          var k = i * 3;
+          ffPos[k] = ffBase[k] + Math.sin(time * 0.7 + i) * 0.9;
+          ffPos[k + 1] = ffBase[k + 1] + Math.sin(time * 1.3 + i * 0.7) * 0.45;
+          ffPos[k + 2] = ffBase[k + 2] + Math.cos(time * 0.55 + i * 1.1) * 0.8;
+        }
+        ffGeo.attributes.position.needsUpdate = true;
+        var cf = 1 + Math.sin(time * 12) * 0.08 + Math.sin(time * 27) * 0.05;
+        flame1.scale.set(cf, 1 + Math.sin(time * 9) * 0.1, cf);
+        flame2.scale.setScalar(1 + Math.sin(time * 15) * 0.13);
+        fireLight.intensity = 3.2 + Math.sin(time * 11) * 0.5 + Math.sin(time * 23) * 0.25;
+        for (var c = 0; c < crystalGroups.length; c++) {
+          var cg = crystalGroups[c];
+          cg.group.rotation.y += dt * 0.12;
+          cg.light.intensity = 1.9 + Math.sin(time * 1.8 + cg.phase) * 0.55;
+        }
+        altarCrystal.rotation.y += dt * 0.5;
+        altarCrystal.position.y = 2.4 + Math.sin(time * 1.5) * 0.18;
+        rune.rotation.z += dt * 0.22;
+        rune.material.opacity = 0.6 + Math.sin(time * 2.2) * 0.25;
+        altarLight.intensity = 2.6 + Math.sin(time * 2) * 0.55;
+        rune2.rotation.z -= dt * 0.12;
+        rune2.material.opacity = 0.32 + Math.sin(time * 1.7) * 0.14;
+        for (var as2 = 0; as2 < altarShards.length; as2++) {
+          var ang3 = time * 0.35 + (as2 / altarShards.length) * TAU;
+          var sh3 = altarShards[as2];
+          sh3.position.set(Math.cos(ang3) * 3.1, groundY(0, -30) + 2.0 + Math.sin(time * 1.6 + as2) * 0.4, -30 + Math.sin(ang3) * 3.1);
+          sh3.rotation.y += dt * 1.1;
+        }
+        for (var bfi = 0; bfi < brazierFlames.length; bfi++) {
+          brazierFlames[bfi].scale.y = 0.85 + Math.sin(time * 10 + bfi * 2) * 0.16;
+          brazierFlames[bfi].material.opacity = 0.75 + Math.sin(time * 13 + bfi) * 0.15;
+        }
+        if (pond.material) pond.material.emissiveIntensity = 0.5 + Math.sin(time * 0.8) * 0.12;
+        sunSprite.material.opacity = 0.62 + Math.sin(time * 0.4) * 0.06;
+      }
+
+      // ------------------------------------------------------------------
+      // Камера
+      // ------------------------------------------------------------------
+      function updateCamera(dt) {
+        if (state === 'start') {
+          menuYaw += dt * 0.055;
+          camTarget.set(0, 2.2, -8);
+          var md = 26;
+          camera.position.x = lerp(camera.position.x, Math.sin(menuYaw) * md, 1 - Math.exp(-2 * dt));
+          camera.position.z = lerp(camera.position.z, Math.cos(menuYaw) * md, 1 - Math.exp(-2 * dt));
+          camera.position.y = lerp(camera.position.y, 10 + Math.sin(time * 0.2) * 1.5, 1 - Math.exp(-2 * dt));
+          camera.lookAt(camTarget);
+          return;
+        }
+        camTarget.set(player.pos.x, player.pos.y + 1.55, player.pos.z);
+        var cp = Math.cos(cameraPitch);
+        var desired = new THREE.Vector3(
+          camTarget.x + Math.sin(cameraYaw) * cp * cameraDist,
+          camTarget.y + Math.sin(cameraPitch) * cameraDist,
+          camTarget.z + Math.cos(cameraYaw) * cp * cameraDist
+        );
+        desired.y = Math.max(desired.y, groundY(desired.x, desired.z) + 1.1);
+        camera.position.lerp(desired, 1 - Math.exp(-9 * dt));
+        if (shake > 0) {
+          camera.position.x += rand(-1, 1) * shake * 0.16;
+          camera.position.y += rand(-1, 1) * shake * 0.12;
+          camera.position.z += rand(-1, 1) * shake * 0.16;
+          shake = Math.max(0, shake - dt * 2.2);
+        }
+        camera.lookAt(camTarget);
+        sun.target.position.copy(player.pos);
+        sun.position.set(player.pos.x + 34, player.pos.y + 52, player.pos.z + 18);
+      }
+
+      // ------------------------------------------------------------------
+      // UI
+      // ------------------------------------------------------------------
+      var toastTimers = [];
+      function toast(msg, cls) {
+        var el = document.createElement('div');
+        el.className = 'toast ' + (cls || '');
+        el.textContent = msg;
+        $('toasts').appendChild(el);
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 3100);
+      }
+      function floater(text, worldPos, cls) {
+        var v = worldPos.clone().project(camera);
+        if (v.z > 1) return;
+        var el = document.createElement('div');
+        el.className = 'floater ' + (cls || 'dmg');
+        el.textContent = text;
+        el.style.left = ((v.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+        el.style.top = ((-v.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+        $('floaters').appendChild(el);
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 950);
+      }
+      function flashHurt() {
+        var el = $('hurtFlash');
+        el.style.opacity = '0.85';
+        setTimeout(function () { el.style.opacity = '0'; }, 110);
+      }
+      function setBar(id, val, max, textId) {
+        $(id).style.width = clamp(val / max * 100, 0, 100) + '%';
+        if (textId) $(textId).textContent = Math.max(0, Math.ceil(val)) + ' / ' + Math.round(max);
+      }
+      function updateQuestUI() {
+        var names = ['Очистить поляну', 'Победить трёх хранителей', 'Поляна спасена'];
+        var descs = [
+          'Уничтожьте 8 стражей руин, чтобы разбудить хранителей.',
+          'Тень чащи, Пепельный голем и Древний страж разбросаны по руинам. Найдите и победите всех.',
+          'Все хранители пали. Исследуйте окрестности или начните новый поход.'
+        ];
+        $('questName').textContent = names[quest.stage];
+        $('questDesc').textContent = descs[quest.stage];
+        var cur = quest.stage === 0 ? quest.guardKills : (quest.stage === 1 ? quest.bossKills : quest.bossGoal);
+        var max = quest.stage === 0 ? quest.goal : quest.bossGoal;
+        $('questFill').style.width = clamp(cur / max * 100, 0, 100) + '%';
+        $('questCount').textContent = quest.stage === 0
+          ? (quest.guardKills + ' / ' + quest.goal)
+          : (quest.stage === 1 ? (quest.bossKills + ' / ' + quest.bossGoal + ' хранителей') : 'Выполнено');
+        var j1 = $('jQuest1');
+        j1.className = 'journalEntry' + (quest.stage > 0 ? ' done' : '');
+        $('jQuest1Count').textContent = quest.stage > 0 ? '(выполнено)' : '(' + quest.guardKills + '/' + quest.goal + ')';
+        $('jQuest2').className = 'journalEntry' + (quest.stage > 1 ? ' done' : '');
+        $('jQuest2Count').textContent = quest.stage === 1 ? '(' + quest.bossKills + '/' + quest.bossGoal + ')' : '';
+        $('jDungeonCount').textContent = dungeonCleared[0] ? '(зачищено)' : '(mini-босс жив)';
+      }
+      function updateHUD() {
+        setBar('hpFill', player.hp, player.maxHp, 'hpText');
+        setBar('mpFill', player.mp, player.maxMp, 'mpText');
+        setBar('spFill', player.stamina, player.maxStamina, 'spText');
+        setBar('xpFill', player.xp, player.xpNext);
+        $('xpText').textContent = Math.floor(player.xp) + ' / ' + player.xpNext;
+        $('heroLevel').textContent = player.level;
+        $('goldText').textContent = player.gold;
+        $('potionText').textContent = player.potions;
+        $('slotPotions').textContent = player.potions;
+        $('sStr').textContent = player.str;
+        $('sAgi').textContent = player.agi;
+        $('sInt').textContent = player.int;
+        $('sPts').textContent = player.skillPoints;
+        $('coords').textContent = Math.round(player.pos.x) + ', ' + Math.round(player.pos.z);
+
+        // Панель ближайшего босса
+        var nearBoss = null, nearDist = Infinity;
+        for (var b = 0; b < enemies.length; b++) {
+          var be = enemies[b];
+          if (!be.boss || be.dead) continue;
+          var bd2 = Math.hypot(be.pos.x - player.pos.x, be.pos.z - player.pos.z);
+          if (bd2 < nearDist) { nearDist = bd2; nearBoss = be; }
+        }
+        bossRef = nearBoss;
+        var showBoss = !!nearBoss && nearDist < 46 && quest.stage === 1 && nearBoss.bossIndex >= 0;
+        $('bossPanel').classList.toggle('hidden', !showBoss);
+        if (showBoss) {
+          var bdef = BOSS_DEFS[nearBoss.bossIndex] || BOSS_DEFS[0];
+          $('bossName').textContent = nearBoss.name + (nearBoss.phase2 ? '  ·  ЯРОСТЬ' : '');
+          $('bossText').textContent = Math.max(0, Math.ceil(nearBoss.hp)) + ' / ' + Math.round(nearBoss.maxHp);
+          $('bossFill').style.width = clamp(nearBoss.hp / nearBoss.maxHp * 100, 0, 100) + '%';
+          $('bossSub').textContent = bdef.sub;
+          $('bossName').style.color = nearBoss.phase2 ? '#ffb36c' : '#ffd7dd';
+        }
+
+        var cds = [
+          ['attack', player.attackCd / 0.48],
+          ['spell', player.spellCd / 0.68],
+          ['dodge', player.dodgeCd / 0.9],
+          ['potion', 0]
+        ];
+        for (var i = 0; i < cds.length; i++) {
+          var slot = document.querySelector('.slot[data-slot="' + cds[i][0] + '"] .cd');
+          if (slot) slot.style.transform = 'scaleY(' + clamp(cds[i][1], 0, 1) + ')';
+        }
+        var it = null, bestD = 3.5;
+        for (var k = 0; k < interactables.length; k++) {
+          var o = interactables[k];
+          if (o.kind === 'chest' && o.opened) continue;
+          var dd = Math.hypot(player.pos.x - o.pos.x, player.pos.z - o.pos.z);
+          if (dd < bestD) { bestD = dd; it = o; }
+        }
+        $('interact').classList.toggle('hidden', !it);
+      }
+      function updateCharPanel() {
+        $('cLevel').textContent = player.level;
+        $('cPoints').textContent = player.skillPoints;
+        $('cPoints2').textContent = player.skillPoints;
+        $('cHp').textContent = Math.round(player.maxHp);
+        $('cMp').textContent = Math.round(player.maxMp);
+        $('cDmg').textContent = meleeDamage();
+        $('cSpell').textContent = spellDamage();
+        $('cStr').textContent = player.str;
+        $('cAgi').textContent = player.agi;
+        $('cInt').textContent = player.int;
+        document.querySelectorAll('[data-skill]').forEach(function (b) {
+          b.disabled = player.skillPoints <= 0;
+        });
+      }
+      function updateInvPanel() {
+        $('iPotions').textContent = player.potions;
+        $('iGold').textContent = player.gold;
+        $('iKills').textContent = player.kills;
+        $('iCrits').textContent = player.crits;
+        $('iSpells').textContent = player.spells;
+        $('iDeaths').textContent = player.deaths;
+        $('iWeapon').textContent = meleeDamage();
+        $('iWeaponName').textContent = currentWeapon().name;
+        $('iArmorName').textContent = (ARMORS[gear.armor] || {}).name || '';
+        $('iArmorDef').textContent = (ARMORS[gear.armor] || {}).def || 0;
+      }
+
+      function updateShopPanel() {
+        var gearGrid = $('shopGrid');
+        var spendGrid = $('shopSpend');
+        if (!gearGrid || !spendGrid) return;
+        var tabs = document.querySelectorAll('[data-shoptab]');
+        for (var t = 0; t < tabs.length; t++) {
+          tabs[t].classList.toggle('selected', tabs[t].getAttribute('data-shoptab') === shopTab);
+        }
+        gearGrid.classList.toggle('hidden', shopTab !== 'gear');
+        spendGrid.classList.toggle('hidden', shopTab !== 'spend');
+        $('shopHeadText').textContent = shopTab === 'gear'
+          ? 'Оружие и броня · экипируется сразу после покупки'
+          : 'Зелья, постоянные улучшения и разовые услуги';
+        $('shopHint').textContent = shopTab === 'gear'
+          ? 'Меч — ближний бой, посох — заряд без маны, лук — стрельба на расстоянии.'
+          : 'Улучшения покупаются навсегда. «Сундук удачи» может вернуть больше, чем стоит.';
+
+        if (shopTab === 'gear') {
+          var html = '';
+          for (var i = 0; i < SHOP_ITEMS.length; i++) {
+            var it = SHOP_ITEMS[i];
+            var owned = !!gear.owned[it.id];
+            var equipped = (it.kind === 'weapon' && gear.weapon === it.id) ||
+                           (it.kind === 'armor' && gear.armor === it.id);
+            var state = equipped ? 'Экипировано' :
+              (owned ? 'В инвентаре' : 'Не куплено');
+            var btnTxt = owned ? 'Экипировать' : ('Купить ' + it.price);
+            html += '<div class="shopCard' + (owned ? ' owned' : '') + (equipped ? ' equipped' : '') + '">' +
+              '<div class="top"><span class="ico">' + it.icon + '</span><b>' + it.name + '</b></div>' +
+              '<small>' + it.desc + '</small>' +
+              '<div class="buy"><span class="price">' + (it.kind === 'armor' ? 'Защита +' + (ARMORS[it.id] ? ARMORS[it.id].def : 0) : 'Урон ' + (WEAPONS[it.id] ? WEAPONS[it.id].dmg : 0)) + '</span>' +
+              '<span class="state">' + state + '</span><button class="btn small" data-buy="' + it.id + '" ' + (owned || player.gold >= it.price ? '' : 'disabled') + '>' + btnTxt + '</button></div>' +
+              '</div>';
+          }
+          gearGrid.innerHTML = html;
+        } else {
+          var spendHtml = '';
+          for (var j = 0; j < SPEND_ITEMS.length; j++) {
+            var sp = SPEND_ITEMS[j];
+            var count = sp.id === 'aura' ? (player.upgrades.aura || 0) : (player.upgrades[sp.id] || 0);
+            var maxed = sp.id !== 'aura' && sp.id !== 'respec' && sp.id !== 'heal' && sp.id !== 'teleport' && sp.id !== 'lucky' && sp.id !== 'potion' && count >= sp.max;
+            var stateText;
+            if (sp.id === 'aura' && count > 0) stateText = player.aura ? 'Включена' : 'Выключена';
+            else if (sp.kind === 'upgrade') stateText = 'Куплено ' + count + ' / ' + sp.max;
+            else if (sp.id === 'respec') {
+              var spent = (player.str - 10) + (player.agi - 8) + (player.int - 10);
+              stateText = spent > 0 ? 'Вложено ' + spent + ' очков' : 'Нет вложенных очков';
+            } else if (sp.id === 'teleport') stateText = activeDungeon ? 'Недоступно в подземелье' : 'Мгновенно';
+            else stateText = 'Доступно';
+            var btnText = sp.id === 'aura' && count > 0
+              ? (player.aura ? 'Выключить' : 'Включить')
+              : (maxed ? 'Максимум' : ('Купить ' + sp.price));
+            var disabled = maxed ||
+              (sp.id === 'respec' && ((player.str - 10) + (player.agi - 8) + (player.int - 10) <= 0)) ||
+              (sp.id === 'teleport' && !!activeDungeon);
+            spendHtml += '<div class="shopCard' + (count > 0 ? ' owned' : '') + '">' +
+              '<div class="top"><span class="ico">' + sp.icon + '</span><b>' + sp.name + '</b></div>' +
+              '<small>' + sp.desc + '</small>' +
+              '<div class="buy"><span class="price">' + (count > 0 ? stateText : sp.price + ' зол.') + '</span>' +
+              '<button class="btn small" data-spend="' + sp.id + '" ' + (disabled ? 'disabled' : '') + '>' + btnText + '</button></div>' +
+              '<div style="font-size:10px;color:var(--muted);margin-top:4px">' + stateText + '</div>' +
+              '</div>';
+          }
+          spendGrid.innerHTML = spendHtml;
+        }
+        $('shopGold').textContent = player.gold;
+      }
+
+      function buyItem(id) {
+        var item = null;
+        for (var i = 0; i < SHOP_ITEMS.length; i++) if (SHOP_ITEMS[i].id === id) { item = SHOP_ITEMS[i]; break; }
+        if (!item) return;
+        if (!gear.owned[id]) {
+          if (player.gold < item.price) { toast('Не хватает золота', 'red'); return; }
+          player.gold -= item.price;
+          gear.owned[id] = true;
+          sound.open();
+        }
+        if (item.kind === 'weapon') gear.weapon = id; else gear.armor = id;
+        toast('Экипировано: ' + item.name, 'cyan');
+        updateShopPanel();
+        updateInvPanel();
+        updateHUD();
+        saveGame(true);
+      }
+
+      function findSpend(id) {
+        for (var i = 0; i < SPEND_ITEMS.length; i++) if (SPEND_ITEMS[i].id === id) return SPEND_ITEMS[i];
+        return null;
+      }
+      function spentSkillPoints() {
+        return Math.max(0, player.str - 10) + Math.max(0, player.agi - 8) + Math.max(0, player.int - 10);
+      }
+      function applySpendLocal(item) {
+        var id = item.id;
+        if (id === 'potion') {
+          player.potions++;
+          return 'Куплено зелье исцеления';
+        }
+        if (id === 'heal') {
+          player.hp = player.maxHp;
+          player.mp = player.maxMp;
+          player.stamina = player.maxStamina;
+          return 'Здоровье, мана и выносливость восстановлены';
+        }
+        if (id === 'hp' || id === 'stamina' || id === 'crit' || id === 'gold') {
+          player.upgrades[id]++;
+          recalcStats(false);
+          if (id === 'hp') player.hp = Math.min(player.maxHp, player.hp + 20);
+          if (id === 'stamina') player.stamina = player.maxStamina;
+          return item.name + ' приобретено';
+        }
+        if (id === 'aura') {
+          player.upgrades.aura = 1;
+          player.aura = true;
+          return 'Аура пепла открыта';
+        }
+        if (id === 'respec') {
+          var spent = spentSkillPoints();
+          if (spent <= 0) return null;
+          player.skillPoints += spent;
+          player.str = 10; player.agi = 8; player.int = 10;
+          recalcStats(false);
+          return 'Навыки сброшены: +' + spent + ' очков';
+        }
+        if (id === 'teleport') {
+          if (activeDungeon) return null;
+          player.pos.set(VILLAGE.x, groundY(VILLAGE.x, VILLAGE.z), VILLAGE.z);
+          player.vel.set(0, 0, 0);
+          updateChunks(true);
+          ringEffect(player.pos, 0x6be4ff, 4);
+          return 'Портальный камень перенёс вас в деревню';
+        }
+        if (id === 'lucky') {
+          var roll = Math.random();
+          if (roll < 0.07) { player.gold += 320; return 'Джекпот! +320 золота'; }
+          if (roll < 0.26) { player.gold += 120; return 'Крупная награда: +120 золота'; }
+          if (roll < 0.58) { player.gold += 45; return 'Небольшая награда: +45 золота'; }
+          if (roll < 0.82) { player.potions++; return 'В сундуке зелье исцеления'; }
+          player.gold += 12;
+          return 'Пара монет: +12 золота';
+        }
+        return null;
+      }
+
+      function buySpend(id) {
+        var item = findSpend(id);
+        if (!item) return;
+        if (id === 'aura' && player.upgrades.aura > 0) {
+          player.aura = !player.aura;
+          toast(player.aura ? 'Аура пепла включена' : 'Аура пепла выключена', 'cyan');
+          updateShopPanel();
+          saveGame(true);
+          return;
+        }
+        var count = player.upgrades[id] || 0;
+        var limited = id !== 'respec' && id !== 'heal' && id !== 'teleport' && id !== 'lucky' && id !== 'potion';
+        if (limited && count >= item.max) { toast('Лимит покупок исчерпан', 'red'); return; }
+        if (id === 'respec' && spentSkillPoints() <= 0) { toast('Нет вложенных очков навыков', 'red'); return; }
+        if (id === 'teleport' && activeDungeon) { toast('Нельзя использовать в подземелье', 'red'); return; }
+        if (id === 'heal' && player.hp >= player.maxHp && player.mp >= player.maxMp && player.stamina >= player.maxStamina) {
+          toast('Силы уже полны', 'cyan');
+          return;
+        }
+        if (player.gold < item.price) { toast('Не хватает золота', 'red'); return; }
+
+        var onlinePurchase = !!(NET && NET.getUser() && gameMode === 'online' && NET.isConnected());
+        if (onlinePurchase) {
+          setCloudStatus('☁ Покупка на сервере…');
+          NET.saveCloud(buildSaveData()).then(function () {
+            return NET.purchase(id);
+          }).then(function (res) {
+            var s = res.save || {};
+            player.gold = Number(res.gold != null ? res.gold : s.gold) || 0;
+            player.potions = Number(s.potions != null ? s.potions : player.potions) || 0;
+            player.upgrades = {
+              hp: s.upgrades ? Number(s.upgrades.hp) || 0 : player.upgrades.hp,
+              stamina: s.upgrades ? Number(s.upgrades.stamina) || 0 : player.upgrades.stamina,
+              crit: s.upgrades ? Number(s.upgrades.crit) || 0 : player.upgrades.crit,
+              gold: s.upgrades ? Number(s.upgrades.gold) || 0 : player.upgrades.gold,
+              aura: s.upgrades ? Number(s.upgrades.aura) || 0 : player.upgrades.aura
+            };
+            ensureUpgrades();
+            player.aura = !!s.aura;
+            if (id === 'respec') {
+              player.str = Number(s.str) || 10;
+              player.agi = Number(s.agi) || 8;
+              player.int = Number(s.int) || 10;
+              player.skillPoints = Number(s.skillPoints) || 0;
+            }
+            recalcStats(false);
+            if (id === 'heal') {
+              player.hp = player.maxHp; player.mp = player.maxMp; player.stamina = player.maxStamina;
+            } else {
+              player.hp = Math.min(Number(s.hp) || player.hp, player.maxHp);
+              player.mp = Math.min(Number(s.mp) || player.mp, player.maxMp);
+            }
+            if (id === 'hp') player.hp = Math.min(player.maxHp, player.hp + 20);
+            if (id === 'stamina') player.stamina = player.maxStamina;
+            if (id === 'teleport') {
+              var tx = Number(s.x) || VILLAGE.x, tz = Number(s.z) || VILLAGE.z;
+              player.pos.set(tx, groundY(tx, tz), tz);
+              player.vel.set(0, 0, 0);
+              updateChunks(true);
+              ringEffect(player.pos, 0x6be4ff, 4);
+            }
+            toast((res.reward && res.reward.text) ? res.reward.text : 'Покупка совершена', 'gold');
+            setCloudStatus('☁ Синхронизировано');
+            updateShopPanel(); updateInvPanel(); updateHUD();
+            saveGame(true);
+          }).catch(function (err) {
+            toast('Покупка не удалась: ' + (err.message || 'ошибка'), 'red');
+            setCloudStatus('Покупка не удалась: ' + (err.message || 'ошибка'), true);
+          });
+          return;
+        }
+
+        player.gold -= item.price;
+        var text = applySpendLocal(item);
+        if (!text) {
+          player.gold += item.price;
+          toast('Нельзя применить', 'red');
+          return;
+        }
+        toast(text, 'gold');
+        recalcStats(false);
+        updateShopPanel(); updateInvPanel(); updateHUD();
+        saveGame(true);
+      }
+
+
+      var mmCtx = $('minimap').getContext('2d');
+      var mmTick = 0;
+      function updateMinimap(dt) {
+        mmTick -= dt;
+        if (mmTick > 0) return;
+        mmTick = 0.07;
+        var S = 320, c = S / 2, scale = 3.1;
+        mmCtx.clearRect(0, 0, S, S);
+        mmCtx.save();
+        mmCtx.beginPath();
+        mmCtx.arc(c, c, c - 4, 0, TAU);
+        mmCtx.clip();
+        var bg = mmCtx.createRadialGradient(c, c, 10, c, c, c);
+        bg.addColorStop(0, '#1b3340'); bg.addColorStop(1, '#0b1720');
+        mmCtx.fillStyle = bg; mmCtx.fillRect(0, 0, S, S);
+        // Тропинка и руины
+        mmCtx.strokeStyle = 'rgba(160,140,100,.22)'; mmCtx.lineWidth = 9;
+        mmCtx.beginPath(); mmCtx.moveTo(c, c + 30 * scale); mmCtx.lineTo(c, c - 30 * scale); mmCtx.stroke();
+        mmCtx.strokeStyle = 'rgba(160,120,255,.4)'; mmCtx.lineWidth = 2;
+        mmCtx.beginPath(); mmCtx.arc(c, c - 30 * scale, 11 * scale, 0, TAU); mmCtx.stroke();
+        function dot(wx, wz, color, r) {
+          var x = c + (wx - player.pos.x) * scale;
+          var y = c + (wz - player.pos.z) * scale;
+          if (x < -10 || x > S + 10 || y < -10 || y > S + 10) return;
+          mmCtx.fillStyle = color;
+          mmCtx.beginPath(); mmCtx.arc(x, y, r, 0, TAU); mmCtx.fill();
+        }
+        var bossColors = ['#a56bff', '#ff8a3c', '#ff5b70'];
+        for (var i = 0; i < enemies.length; i++) {
+          var e = enemies[i];
+          if (e.dead) continue;
+          var col = e.boss ? (e.bossIndex >= 0 && bossColors[e.bossIndex] ? bossColors[e.bossIndex] : '#a56bff') : '#ff7a6a';
+          dot(e.pos.x, e.pos.z, col, e.boss ? 8 : 3.5);
+        }
+        for (var j = 0; j < interactables.length; j++) {
+          var it = interactables[j];
+          if (it.kind === 'chest' && !it.opened) dot(it.pos.x, it.pos.z, '#e7c37a', 4);
+          if (it.kind === 'fire') dot(it.pos.x, it.pos.z, '#ff9a3c', 4);
+        }
+        if (quest.stage === 1) {
+          for (var bk2 = 0; bk2 < BOSS_DEFS.length; bk2++) {
+            if (!bossDead[bk2]) dot(BOSS_DEFS[bk2].x, BOSS_DEFS[bk2].z, bossColors[bk2], 6);
+          }
+        }
+        // Игрок
+        mmCtx.save();
+        mmCtx.translate(c, c);
+        mmCtx.rotate(-player.yaw + Math.PI);
+        mmCtx.fillStyle = '#dff6ff';
+        mmCtx.shadowColor = '#6be4ff'; mmCtx.shadowBlur = 12;
+        mmCtx.beginPath();
+        mmCtx.moveTo(0, -10); mmCtx.lineTo(7, 8); mmCtx.lineTo(0, 4); mmCtx.lineTo(-7, 8);
+        mmCtx.closePath(); mmCtx.fill();
+        mmCtx.restore();
+        mmCtx.restore();
+        mmCtx.strokeStyle = 'rgba(231,195,122,.55)'; mmCtx.lineWidth = 2;
+        mmCtx.beginPath(); mmCtx.arc(c, c, c - 3, 0, TAU); mmCtx.stroke();
+      }
+
+      // ------------------------------------------------------------------
+      // Сохранение
+      // ------------------------------------------------------------------
+      function buildSaveData() {
+        ensureUpgrades();
+        return {
+          v: 4, level: player.level, xp: player.xp, xpNext: player.xpNext,
+          str: player.str, agi: player.agi, int: player.int, skillPoints: player.skillPoints,
+          hp: player.hp, mp: player.mp, gold: player.gold, potions: player.potions,
+          kills: player.kills, crits: player.crits, spells: player.spells, deaths: player.deaths,
+          questStage: quest.stage, guardKills: quest.guardKills,
+          bossKills: quest.bossKills, bossDead: bossDead,
+          x: player.pos.x, z: player.pos.z,
+          chests: interactables.filter(function (o) { return o.kind === 'chest'; }).map(function (o) { return o.opened ? 1 : 0; }),
+          playTime: playTime,
+          gear: { owned: gear.owned, weapon: gear.weapon, armor: gear.armor },
+          upgrades: {
+            hp: player.upgrades.hp, stamina: player.upgrades.stamina,
+            crit: player.upgrades.crit, gold: player.upgrades.gold,
+            aura: player.upgrades.aura
+          },
+          aura: !!player.aura,
+          dungeonCleared: dungeonCleared,
+          dungeon: activeDungeon ? { index: DUNGEONS.indexOf(activeDungeon) } : null
+        };
+      }
+      function saveGame(silent) {
+        try {
+          var data = buildSaveData();
+          localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+          if (NET && NET.getUser()) {
+            NET.saveCloud(data).then(function () {
+              setCloudStatus('☁ Сохранено в облако · ' + new Date().toLocaleTimeString());
+            }).catch(function (err) {
+              setCloudStatus('Облако недоступно: ' + (err.message || 'ошибка'), true);
+            });
+          }
+          if (!silent) toast('Игра сохранена', 'cyan');
+        } catch (e) {
+          if (!silent) toast('Не удалось сохранить игру', 'red');
+        }
+      }
+      function setCloudStatus(text, error) {
+        var el = $('cloudStatus');
+        if (el) {
+          el.textContent = text;
+          el.style.color = error ? 'var(--red)' : 'var(--muted)';
+        }
+        var hint = $('cloudHint');
+        if (hint) {
+          hint.textContent = text;
+          hint.style.color = error ? 'var(--red)' : 'var(--muted)';
+        }
+      }
+      function hasSave() {
+        try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; }
+      }
+      function loadGame() {
+        try {
+          var d = JSON.parse(localStorage.getItem(SAVE_KEY));
+          if (d.v !== 1 && d.v !== 2 && d.v !== 3 && d.v !== 4) throw new Error('bad save');
+          player.level = Number(d.level) || 1; player.xp = d.xp || 0; player.xpNext = d.xpNext || 60;
+          player.str = Number(d.str) || 10; player.agi = Number(d.agi) || 8; player.int = Number(d.int) || 10;
+          player.skillPoints = d.skillPoints || 0;
+          player.upgrades = {
+            hp: d.upgrades ? Number(d.upgrades.hp) || 0 : 0,
+            stamina: d.upgrades ? Number(d.upgrades.stamina) || 0 : 0,
+            crit: d.upgrades ? Number(d.upgrades.crit) || 0 : 0,
+            gold: d.upgrades ? Number(d.upgrades.gold) || 0 : 0,
+            aura: d.upgrades ? Number(d.upgrades.aura) || 0 : 0
+          };
+          ensureUpgrades();
+          player.aura = !!d.aura;
+          recalcStats(false);
+          player.hp = clamp(Number(d.hp) || player.maxHp, 1, player.maxHp);
+          player.mp = clamp(Number(d.mp) || 0, 0, player.maxMp);
+          player.stamina = player.maxStamina;
+          player.gold = Number(d.gold) || 0; player.potions = Number(d.potions) || 0;
+          player.kills = d.kills || 0; player.crits = d.crits || 0;
+          player.spells = d.spells || 0; player.deaths = d.deaths || 0;
+          if (d.gear) {
+            gear.owned = d.gear.owned || defaultGear().owned;
+            gear.weapon = d.gear.weapon || 'sword';
+            gear.armor = d.gear.armor || 'cloak';
+          } else {
+            gear.owned = defaultGear().owned; gear.weapon = 'sword'; gear.armor = 'cloak';
+          }
+          if (d.dungeonCleared) for (var dci = 0; dci < dungeonCleared.length; dci++) dungeonCleared[dci] = !!d.dungeonCleared[dci];
+          if (d.dungeon) {
+            for (var dui = 0; dui < DUNGEONS.length; dui++) {
+              if (DUNGEONS[dui] === d.dungeon) {
+                activeDungeon = DUNGEONS[dui];
+                if (!dungeonCleared[dui]) spawnDungeonEncounter(DUNGEONS[dui]);
+              }
+            }
+          }
+          quest.stage = d.questStage || 0; quest.guardKills = d.guardKills || 0;
+          quest.bossKills = d.bossKills || 0;
+          for (var bi = 0; bi < bossDead.length; bi++) bossDead[bi] = d.bossDead ? !!d.bossDead[bi] : false;
+          if (quest.stage === 1) {
+            // Восстанавливаем живых хранителей из сохранения
+            for (var er = enemies.length - 1; er >= 0; er--) {
+              if (enemies[er].boss) {
+                scene.remove(enemies[er].group);
+                disposeGeometries(enemies[er].group);
+                enemies.splice(er, 1);
+              }
+            }
+            spawnAllBosses(true);
+          }
+          player.pos.set(d.x, groundY(d.x, d.z), d.z);
+          playTime = d.playTime || 0;
+          if (d.chests) {
+            var chests = interactables.filter(function (o) { return o.kind === 'chest'; });
+            for (var i = 0; i < chests.length; i++) {
+              chests[i].opened = !!d.chests[i];
+              chests[i].lid.rotation.x = chests[i].opened ? -1.9 : 0;
+            }
+          }
+          return true;
+        } catch (e) {
+          toast('Сохранение повреждено', 'red');
+          return false;
+        }
+      }
+      function newGame() {
+        player.level = 1; player.xp = 0; player.xpNext = 60;
+        player.str = 10; player.agi = 8; player.int = 10; player.skillPoints = 0;
+        player.upgrades = { hp: 0, stamina: 0, crit: 0, gold: 0, aura: 0 };
+        player.aura = false;
+        recalcStats(true);
+        player.gold = 0; player.potions = 3;
+        player.kills = 0; player.crits = 0; player.spells = 0; player.deaths = 0;
+        player.pos.set(0, groundY(0, 12), 12);
+        player.vel.set(0, 0, 0);
+        quest.stage = 0; quest.guardKills = 0; quest.bossKills = 0;
+        for (var bk = 0; bk < bossDead.length; bk++) bossDead[bk] = false;
+        gear.owned = defaultGear().owned; gear.weapon = 'sword'; gear.armor = 'cloak';
+        for (var dci = 0; dci < dungeonCleared.length; dci++) dungeonCleared[dci] = false;
+        activeDungeon = null;
+        playTime = 0;
+        for (var i = enemies.length - 1; i >= 0; i--) {
+          scene.remove(enemies[i].group);
+          disposeGeometries(enemies[i].group);
+        }
+        enemies.length = 0;
+        bossRef = null;
+        for (var c = 0; c < interactables.length; c++) {
+          if (interactables[c].kind === 'chest') {
+            interactables[c].opened = false;
+            interactables[c].lid.rotation.x = 0;
+          }
+        }
+        try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+        cameraYaw = 0; cameraPitch = 0.36;
+        for (var s = 0; s < 7; s++) {
+          var a = rand(0, TAU), r = rand(16, 34);
+          spawnEnemy(pick(['wisp', 'wisp', 'raider', 'raider']), Math.cos(a) * r, -8 + Math.sin(a) * r);
+        }
+        updateQuestUI();
+        updateHUD();
+      }
+
+      // ------------------------------------------------------------------
+      // Аккаунт, облако и онлайн-игроки
+      // ------------------------------------------------------------------
+      var authMode = 'login';
+
+      function updateOnlineUI() {
+        var connected = !!(NET && NET.isConnected() && gameMode === 'online');
+        var count = connected ? Object.keys(remotePlayers).length + 1 : 0;
+        var serverCount = NET ? Math.max(count, NET.onlineCount() || 0) : 0;
+        var line = $('onlineLine');
+        if (line) line.classList.toggle('hidden', !connected);
+        var oc = $('onlineCount');
+        if (oc) oc.textContent = count;
+        var ao = $('accountOnline');
+        if (ao) ao.textContent = serverCount;
+        var chat = $('chatBox');
+        if (chat) chat.classList.toggle('hidden', !connected);
+        if (!connected) chatOpen = false;
+        var co = $('chatOnline');
+        if (co) co.textContent = count + ' онлайн';
+        if (netUser) refreshAccountMeta();
+      }
+
+      function refreshAccountMeta() {
+        if (!netUser) return;
+        var st = netUser.stats || {};
+        var name = $('accountName');
+        if (name) name.textContent = netUser.displayName || netUser.username || 'Странник';
+        var heroName = $('heroName');
+        if (heroName) heroName.textContent = netUser.displayName || netUser.username || 'Странник';
+        var meta = $('accountMeta');
+        if (meta) meta.textContent = 'Уровень ' + (st.level || 1) + ' · ' + (st.gold || 0) + ' золота';
+        var online = $('accountOnline');
+        if (online) online.textContent = NET ? Math.max(NET.onlineCount() || 0, Object.keys(remotePlayers).length + 1) : 0;
+        var hint = $('cloudHint');
+        if (hint && netUser.saveUpdatedAt) {
+          hint.textContent = 'Облачное сохранение: ' + new Date(netUser.saveUpdatedAt).toLocaleString();
+          hint.style.color = 'var(--muted)';
+        }
+      }
+
+      function refreshAccountUI() {
+        var logged = !!(NET && NET.getUser());
+        var out = $('accountLoggedOut');
+        var inn = $('accountLoggedIn');
+        if (out) out.classList.toggle('hidden', logged);
+        if (inn) inn.classList.toggle('hidden', !logged);
+        if (logged) {
+          netUser = NET.getUser();
+          refreshAccountMeta();
+        } else {
+          netUser = null;
+          var heroName = $('heroName');
+          if (heroName) heroName.textContent = 'Странник';
+        }
+        var btn = $('btnStart');
+        if (btn) {
+          btn.textContent = (gameMode === 'online' && NET && NET.available() && !logged)
+            ? 'Войти в мир' : 'Начать приключение';
+        }
+        var cloudBtn = $('btnCloudSave');
+        if (cloudBtn) cloudBtn.classList.toggle('hidden', !logged);
+        updateOnlineUI();
+      }
+
+      function setAuthTab(mode) {
+        authMode = mode === 'register' ? 'register' : 'login';
+        var loginTab = $('authTabLogin'), regTab = $('authTabRegister');
+        if (loginTab) loginTab.classList.toggle('selected', authMode === 'login');
+        if (regTab) regTab.classList.toggle('selected', authMode === 'register');
+        var nameField = $('authName');
+        if (nameField) nameField.classList.toggle('hidden', authMode !== 'register');
+        var submit = $('authSubmit');
+        if (submit) submit.textContent = authMode === 'login' ? 'Войти' : 'Создать аккаунт';
+        var pass = $('authPass');
+        if (pass) pass.autocomplete = authMode === 'login' ? 'current-password' : 'new-password';
+        var err = $('authError');
+        if (err) err.textContent = '';
+      }
+
+      function authError(text) {
+        var el = $('authError');
+        if (el) el.textContent = text || '';
+      }
+
+      function doAuthSubmit() {
+        if (!NET || !NET.available()) {
+          authError('Онлайн доступен только при открытии сайта по http(s), а не через file://');
+          return;
+        }
+        var username = $('authUser') ? $('authUser').value.trim() : '';
+        var password = $('authPass') ? $('authPass').value : '';
+        var displayName = $('authName') ? $('authName').value.trim() : '';
+        if (!username || !password) {
+          authError('Введите логин и пароль');
+          return;
+        }
+        authError('');
+        var submit = $('authSubmit');
+        if (submit) submit.disabled = true;
+        var request = authMode === 'login'
+          ? NET.login(username, password)
+          : NET.register(username, password, displayName);
+        request.then(function (data) {
+          netUser = data.user;
+          setGameMode('online');
+          refreshAccountUI();
+          if ($('authPass')) $('authPass').value = '';
+          toast('Вход выполнен: ' + (data.user.displayName || data.user.username), 'cyan');
+          return NET.loadCloud().then(function (cloud) {
+            if (cloud && cloud.save) {
+              var hint = $('cloudHint');
+              if (hint) {
+                hint.textContent = 'Облачное сохранение от ' + new Date(cloud.updatedAt).toLocaleString() +
+                  '. Нажмите «Загрузить облако», чтобы продолжить.';
+                hint.style.color = 'var(--cyan)';
+              }
+            }
+          }).catch(function () { /* облако может быть пустым */ });
+        }).catch(function (err) {
+          authError(err.message || 'Не удалось войти');
+        }).then(function () {
+          if (submit) submit.disabled = false;
+        });
+      }
+
+      function doLogout() {
+        if (!NET) return;
+        NET.logout().then(function () {
+          netUser = null;
+          clearRemotePlayers();
+          refreshAccountUI();
+          toast('Вы вышли из аккаунта', 'cyan');
+        }).catch(function () {
+          netUser = null;
+          clearRemotePlayers();
+          refreshAccountUI();
+        });
+      }
+
+      function loadCloudIntoGame(startAfter) {
+        if (!NET || !NET.getUser()) {
+          toast('Сначала войдите в аккаунт', 'red');
+          return;
+        }
+        setCloudStatus('☁ Загрузка облака…');
+        NET.loadCloud().then(function (res) {
+          if (!res || !res.save) {
+            toast('Облачное сохранение не найдено', 'red');
+            setCloudStatus('Облачное сохранение не найдено', true);
+            return;
+          }
+          try { localStorage.setItem(SAVE_KEY, JSON.stringify(res.save)); } catch (e) { /* ignore */ }
+          $('btnContinue').classList.remove('hidden');
+          if (loadGame()) {
+            toast('Облачное сохранение загружено', 'cyan');
+            setCloudStatus('☁ Загружено · ' + new Date(res.updatedAt || Date.now()).toLocaleString());
+            if (startAfter) startPlay();
+          }
+        }).catch(function (err) {
+          toast('Не удалось загрузить облако: ' + (err.message || 'ошибка'), 'red');
+          setCloudStatus('Ошибка загрузки облака', true);
+        });
+      }
+
+      function appendChat(name, text, system, color) {
+        var log = $('chatLog');
+        if (!log) return;
+        var line = document.createElement('div');
+        line.className = 'chatLine' + (system ? ' system' : '');
+        if (system) {
+          line.textContent = text;
+        } else {
+          var b = document.createElement('b');
+          b.textContent = name + ': ';
+          if (color) b.style.color = color;
+          line.appendChild(b);
+          line.appendChild(document.createTextNode(text));
+        }
+        log.appendChild(line);
+        while (log.children.length > 70) log.removeChild(log.firstChild);
+        log.scrollTop = log.scrollHeight;
+        var chat = $('chatBox');
+        if (chat && NET && NET.isConnected()) chat.classList.remove('hidden');
+      }
+
+      function openChat() {
+        if (!NET || !NET.isConnected()) {
+          toast('Чат доступен в онлайн-режиме', 'red');
+          return;
+        }
+        if (panelOpen) closePanel();
+        chatOpen = true;
+        $('chatBox').classList.remove('hidden');
+        releaseMouse();
+        var input = $('chatInput');
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      }
+
+      function closeChat() {
+        chatOpen = false;
+        var input = $('chatInput');
+        if (input && document.activeElement === input) input.blur();
+        focusCanvas();
+        lockMouse();
+      }
+
+      function sendChatFromInput() {
+        var input = $('chatInput');
+        if (!input) return;
+        var text = input.value.trim();
+        if (!text) { closeChat(); return; }
+        if (!NET || !NET.isConnected()) { toast('Нет соединения с миром', 'red'); return; }
+        NET.sendChat(text);
+        input.value = '';
+        closeChat();
+      }
+
+      function connectOnline() {
+        if (!NET || !NET.available() || !NET.getUser()) return false;
+        return NET.connect();
+      }
+
+      function disconnectOnline() {
+        if (NET) NET.disconnect();
+        clearRemotePlayers();
+        updateOnlineUI();
+      }
+
+      function initNetwork() {
+        if (!NET) return;
+        NET.on('auth', function (user) {
+          netUser = user;
+          refreshAccountUI();
+        });
+        NET.on('status', function (st) {
+          if (st.connected) {
+            setCloudStatus('☁ Онлайн: соединение установлено');
+            refreshAccountMeta();
+          } else if (st.reason === 'lost') {
+            toast('Соединение с миром потеряно. Переподключение…', 'red');
+          } else if (st.reason === 'replaced') {
+            clearRemotePlayers();
+            toast('Аккаунт открыт в другом окне — онлайн в этой вкладке остановлен', 'red');
+          } else if (st.reason === 'auth') {
+            clearRemotePlayers();
+            refreshAccountUI();
+          }
+          updateOnlineUI();
+        });
+        NET.on('welcome', function (msg) {
+          clearRemotePlayers();
+          var players = Array.isArray(msg.players) ? msg.players : [];
+          for (var i = 0; i < players.length; i++) upsertRemote(players[i]);
+          updateOnlineUI();
+          appendChat('', 'Вы вошли в мир. Игроков онлайн: ' + (msg.onlineCount || 1), true);
+        });
+        NET.on('join', function (msg) {
+          if (msg.player) {
+            upsertRemote(msg.player);
+            appendChat('', (msg.player.name || 'Игрок') + ' присоединился к миру', true);
+          }
+          updateOnlineUI();
+        });
+        NET.on('leave', function (msg) {
+          if (msg.id) removeRemote(msg.id);
+          if (msg.name) appendChat('', msg.name + ' покинул мир', true);
+          updateOnlineUI();
+        });
+        NET.on('state', function (msg) {
+          applyRemoteState(msg.id, msg.state);
+        });
+        NET.on('chat', function (msg) {
+          appendChat(msg.name || 'Игрок', msg.text || '', false, msg.color);
+        });
+        NET.on('online', function () { updateOnlineUI(); });
+
+        if (NET.hasToken()) {
+          NET.me().catch(function () {
+            netUser = null;
+            refreshAccountUI();
+          });
+        } else {
+          refreshAccountUI();
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // Экраны и состояние
+      // ------------------------------------------------------------------
+      function show(id) { $(id).classList.remove('hidden'); }
+      function hide(id) { $(id).classList.add('hidden'); }
+      function releaseMouse() { if (document.pointerLockElement) document.exitPointerLock(); }
+      function focusCanvas() {
+        if (document.activeElement && document.activeElement !== canvas && document.activeElement.blur) {
+          document.activeElement.blur();
+        }
+        try { canvas.focus({ preventScroll: true }); } catch (e) { canvas.focus(); }
+      }
+      function lockMouse() {
+        if (state === 'playing' && !panelOpen && canvas.requestPointerLock) {
+          try {
+            var req = canvas.requestPointerLock();
+            if (req && typeof req.catch === 'function') req.catch(function () {});
+          } catch (e) {}
+        }
+      }
+      function startPlay() {
+        hide('startScreen'); hide('pauseScreen'); hide('deathScreen'); hide('winScreen');
+        show('hud'); show('crosshair');
+        state = 'playing';
+        audioInit();
+        focusCanvas();
+        lockMouse();
+        if (gameMode === 'online' && NET && NET.getUser()) connectOnline();
+        else disconnectOnline();
+        toast('Добро пожаловать в Эмберфолл', 'gold');
+      }
+      function pause() {
+        if (state !== 'playing') return;
+        state = 'paused';
+        show('pauseScreen');
+        releaseMouse();
+      }
+      function resume() {
+        if (state !== 'paused') return;
+        hide('pauseScreen');
+        state = 'playing';
+        focusCanvas();
+        lockMouse();
+      }
+      function die() {
+        state = 'dead';
+        releaseMouse();
+        $('dLevel').textContent = player.level;
+        $('dKills').textContent = player.kills;
+        $('dGold').textContent = player.gold;
+        show('deathScreen');
+      }
+      function respawn() {
+        hide('deathScreen');
+        player.hp = player.maxHp; player.mp = player.maxMp; player.stamina = player.maxStamina;
+        player.pos.set(0, groundY(0, 12), 12);
+        player.vel.set(0, 0, 0);
+        player.invuln = 1.5;
+        for (var i = enemies.length - 1; i >= 0; i--) {
+          if (!enemies[i].boss && enemies[i].pos.distanceTo(player.pos) < 12) {
+            scene.remove(enemies[i].group);
+            disposeGeometries(enemies[i].group);
+            enemies.splice(i, 1);
+          }
+        }
+        state = 'playing';
+        show('crosshair');
+        focusCanvas();
+        lockMouse();
+        saveGame(true);
+      }
+      function showWin() {
+        state = 'won';
+        releaseMouse();
+        $('wLevel').textContent = player.level;
+        $('wKills').textContent = player.kills;
+        var m = Math.floor(playTime / 60), sec = Math.floor(playTime % 60);
+        $('wTime').textContent = m + ':' + (sec < 10 ? '0' : '') + sec;
+        show('winScreen');
+        saveGame(true);
+      }
+      function openPanel(name) {
+        if (state !== 'playing') return;
+        if (panelOpen) closePanel();
+        panelOpen = name;
+        show(name);
+        releaseMouse();
+        if (name === 'charPanel') updateCharPanel();
+        if (name === 'invPanel') updateInvPanel();
+        if (name === 'shopPanel') updateShopPanel();
+      }
+      function closePanel() {
+        if (!panelOpen) return;
+        hide(panelOpen);
+        panelOpen = null;
+        focusCanvas();
+        lockMouse();
+      }
+
+      function toMenu() {
+        hide('pauseScreen'); hide('deathScreen'); hide('winScreen'); hide('hud'); hide('crosshair');
+        closePanel();
+        state = 'start';
+        disconnectOnline();
+        refreshAccountUI();
+        $('btnContinue').classList.toggle('hidden', !hasSave());
+        show('startScreen');
+        releaseMouse();
+      }
+
+      // ------------------------------------------------------------------
+      // Ввод
+      // ------------------------------------------------------------------
+      window.addEventListener('keydown', function (e) {
+        var tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+          if (e.code === 'Escape') {
+            if (e.target === $('chatInput')) closeChat();
+            e.target.blur();
+          }
+          return;
+        }
+        if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.code) >= 0) e.preventDefault();
+        if (e.repeat) return;
+        keys[e.code] = true;
+        if (e.code === 'Escape') {
+          if (panelOpen) { closePanel(); return; }
+          if (state === 'playing') pause();
+          else if (state === 'paused') resume();
+          return;
+        }
+        if (state !== 'playing') return;
+        if (e.code === 'KeyI') { panelOpen === 'invPanel' ? closePanel() : openPanel('invPanel'); return; }
+        if (e.code === 'KeyC') { panelOpen === 'charPanel' ? closePanel() : openPanel('charPanel'); return; }
+        if (e.code === 'Tab') { panelOpen === 'journalPanel' ? closePanel() : openPanel('journalPanel'); return; }
+        if (panelOpen) return;
+        if (e.code === 'KeyT' || e.code === 'Enter') { e.preventDefault(); openChat(); return; }
+        if (e.code === 'KeyQ') usePotion();
+        if (e.code === 'KeyE') interact();
+        if (e.code === 'KeyJ') playerAttack();
+        if (e.code === 'KeyK') playerSpell();
+        if (e.code === 'Space') {
+          var f = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+          var s = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+          var d = new THREE.Vector3(-Math.sin(cameraYaw) * f + Math.cos(cameraYaw) * s, 0, -Math.cos(cameraYaw) * f - Math.sin(cameraYaw) * s);
+          playerDodge(d);
+        }
+        if (e.code === 'Digit1') playerAttack();
+        if (e.code === 'Digit2') playerSpell();
+      });
+      window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+      window.addEventListener('blur', function () { keys = {}; });
+
+      canvas.addEventListener('mousedown', function (e) {
+        if (state !== 'playing' || panelOpen) return;
+        // Работает и без pointer lock (например, в песочнице браузера).
+        if (!document.pointerLockElement) lockMouse();
+        if (e.button === 0) playerAttack();
+        if (e.button === 2) playerSpell();
+      });
+      canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      document.addEventListener('mousemove', function (e) {
+        if (document.pointerLockElement === canvas && state === 'playing' && !panelOpen) {
+          cameraYaw -= e.movementX * 0.0024;
+          cameraPitch = clamp(cameraPitch + e.movementY * 0.002, -0.15, 1.15);
+        } else if (state === 'playing' && !panelOpen &&
+                   ((e.buttons & 2) || ((e.buttons & 1) && !document.pointerLockElement))) {
+          var sens = document.pointerLockElement ? 0.004 : 0.003;
+          cameraYaw -= e.movementX * sens;
+          cameraPitch = clamp(cameraPitch + e.movementY * sens * 0.75, -0.15, 1.15);
+        }
+      });
+      canvas.addEventListener('wheel', function (e) {
+        cameraDist = clamp(cameraDist + Math.sign(e.deltaY) * 1.1, 5, 17);
+        e.preventDefault();
+      }, { passive: false });
+
+      window.addEventListener('resize', function () {
+        var w = window.innerWidth, h = window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        if (composer) composer.setSize(w, h);
+      });
+
+      // Кнопки интерфейса
+      // ------------------------------------------------------------------
+      // Режим игры: одиночка или онлайн (веб-сервер)
+      // ------------------------------------------------------------------
+      function detectGameMode() {
+        if (location.protocol === 'http:' || location.protocol === 'https:') setGameMode('online');
+      }
+      function setGameMode(m) {
+        gameMode = m;
+        var badge = $('modeBadge');
+        if (badge) {
+          badge.textContent = 'Режим: ' + (m === 'online' ? 'Онлайн' : 'Одиночка');
+          badge.classList.remove('hidden');
+        }
+        var bs = $('modeSolo'), bo = $('modeOnline');
+        if (bs) bs.classList.toggle('selected', m === 'solo');
+        if (bo) bo.classList.toggle('selected', m === 'online');
+        if (window.Emberfall) window.Emberfall.gameMode = m;
+        if (m === 'solo') disconnectOnline();
+        refreshAccountUI();
+        updateOnlineUI();
+      }
+      detectGameMode();
+      $('modeSolo').addEventListener('click', function () { setGameMode('solo'); });
+      $('modeOnline').addEventListener('click', function () { setGameMode('online'); });
+
+      // Аккаунт: вход, регистрация, выход, облачные сохранения
+      $('authTabLogin').addEventListener('click', function () { setAuthTab('login'); });
+      $('authTabRegister').addEventListener('click', function () { setAuthTab('register'); });
+      $('authForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        doAuthSubmit();
+      });
+      $('btnLogout').addEventListener('click', doLogout);
+      $('btnCloudLoad').addEventListener('click', function () { loadCloudIntoGame(state === 'start'); });
+      $('btnCloudSave').addEventListener('click', function () {
+        if (!NET || !NET.getUser()) return;
+        saveGame(false);
+      });
+
+      // Чат
+      $('chatSend').addEventListener('click', sendChatFromInput);
+      $('chatInput').addEventListener('keydown', function (e) {
+        if (e.code === 'Enter') {
+          e.preventDefault();
+          sendChatFromInput();
+        } else if (e.code === 'Escape') {
+          e.preventDefault();
+          closeChat();
+        }
+      });
+      $('chatClose').addEventListener('click', closeChat);
+
+      $('btnStart').addEventListener('click', function () {
+        if (gameMode === 'online' && NET && NET.available() && !NET.getUser()) {
+          authError('Войдите или зарегистрируйтесь, чтобы играть в онлайне.');
+          if ($('authUser')) $('authUser').focus();
+          return;
+        }
+        var u = NET && NET.getUser();
+        if (u && u.saveUpdatedAt && !hasSave()) {
+          // Новый поход перезапишет облачное сохранение — это ожидаемо для «Начать».
+        }
+        newGame();
+        startPlay();
+      });
+      $('btnContinue').addEventListener('click', function () {
+        if (hasSave()) {
+          if (loadGame()) startPlay();
+          return;
+        }
+        if (NET && NET.getUser()) loadCloudIntoGame(true);
+      });
+      $('btnResume').addEventListener('click', resume);
+      $('btnSave').addEventListener('click', function () { saveGame(false); });
+      $('btnQuality').addEventListener('click', function () {
+        if (composer) {
+          composer = null;
+          bloom = null;
+          renderer.shadowMap.enabled = false;
+          $('btnQuality').textContent = 'Качество: Экономное';
+          toast('Тени и свечение отключены', 'cyan');
+        } else {
+          renderer.shadowMap.enabled = true;
+          $('btnQuality').textContent = 'Качество: Высокое';
+          toast('Тени включены', 'cyan');
+        }
+      });
+      $('btnMenu').addEventListener('click', toMenu);
+      $('btnDeathMenu').addEventListener('click', toMenu);
+      $('btnRespawn').addEventListener('click', respawn);
+      $('btnFreeRoam').addEventListener('click', function () {
+        hide('winScreen'); state = 'playing'; focusCanvas(); lockMouse();
+      });
+      $('btnNewGame').addEventListener('click', function () { newGame(); startPlay(); });
+      $('btnUsePotion').addEventListener('click', function () { usePotion(); updateInvPanel(); });
+      $('btnOpenShop').addEventListener('click', function () { openPanel('shopPanel'); });
+      $('btnOpenSpend').addEventListener('click', function () {
+        shopTab = 'spend';
+        openPanel('shopPanel');
+      });
+      document.querySelectorAll('[data-shoptab]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          shopTab = b.getAttribute('data-shoptab') === 'spend' ? 'spend' : 'gear';
+          updateShopPanel();
+        });
+      });
+      $('shopGrid').addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('[data-buy]') : null;
+        if (!btn || btn.disabled) return;
+        buyItem(btn.getAttribute('data-buy'));
+      });
+      $('shopSpend').addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('[data-spend]') : null;
+        if (!btn || btn.disabled) return;
+        buySpend(btn.getAttribute('data-spend'));
+      });
+      document.querySelectorAll('[data-close]').forEach(function (b) {
+        b.addEventListener('click', closePanel);
+      });
+      document.querySelectorAll('[data-skill]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (player.skillPoints <= 0) return;
+          var k = b.getAttribute('data-skill');
+          player[k]++;
+          player.skillPoints--;
+          recalcStats(false);
+          if (k === 'str') player.hp = Math.min(player.maxHp, player.hp + 12);
+          if (k === 'int') player.mp = Math.min(player.maxMp, player.mp + 8);
+          updateCharPanel(); updateHUD();
+          sound.level();
+        });
+      });
+
+      // ------------------------------------------------------------------
+      // Главный цикл
+      // ------------------------------------------------------------------
+      var last = performance.now();
+      var uiTick = 0;
+      var autosaveTick = 0;
+
+      function tick(now) {
+        requestAnimationFrame(tick);
+        var dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        time += dt;
+
+        updateAmbient(dt);
+        if (state === 'playing' && !panelOpen) {
+          playTime += dt;
+          updatePlayer(dt);
+          updateEnemies(dt);
+          updateProjectiles(dt);
+          updateSpawns(dt);
+          updateParticles(dt);
+          autosaveTick += dt;
+          if (autosaveTick > 30) { autosaveTick = 0; saveGame(true); }
+        } else {
+          updateParticles(dt);
+        }
+        updateCamera(dt);
+        updateRemotePlayers(dt);
+
+        if (NET && NET.isConnected() && gameMode === 'online' && (state === 'playing' || state === 'paused')) {
+          netTick -= dt;
+          if (netTick <= 0) {
+            netTick = 0.1;
+            NET.sendState({
+              x: player.pos.x, y: player.pos.y, z: player.pos.z, rot: player.yaw,
+              hp: player.hp, maxHp: player.maxHp, level: player.level,
+              weapon: gear.weapon, armor: gear.armor, aura: player.aura,
+              moving: player.vel.lengthSq() > 0.15
+            });
+          }
+        }
+
+        // Мир следует за игроком: небо, свет и чанки всегда вокруг него.
+        updateChunks();
+        skyMesh.position.copy(camera.position);
+        sun.position.set(player.pos.x + 34, player.pos.y + 52, player.pos.z + 18);
+        sun.target.position.set(player.pos.x, player.pos.y, player.pos.z);
+        sun.target.updateMatrixWorld();
+        sunSprite.position.set(player.pos.x + 170, player.pos.y + 130, player.pos.z + 90);
+
+        uiTick -= dt;
+        if (uiTick <= 0) {
+          uiTick = 0.06;
+          if (state !== 'start') {
+            updateHUD();
+            updateMinimap(1);
+          }
+        }
+
+        if (composer) composer.render();
+        else renderer.render(scene, camera);
+      }
+
+      // Инициализация
+      ensureUpgrades();
+      recalcStats(false);
+      for (var si = 0; si < 7; si++) {
+        var sa = rand(0, TAU), sr = rand(18, 38);
+        spawnEnemy(pick(['wisp', 'wisp', 'raider']), Math.cos(sa) * sr, -8 + Math.sin(sa) * sr);
+      }
+      updateChunks(true);
+      updateQuestUI();
+      updateHUD();
+      setAuthTab('login');
+      initNetwork();
+      refreshAccountUI();
+      updateOnlineUI();
+      $('btnContinue').classList.toggle('hidden', !hasSave());
+      hide('loading');
+      show('startScreen');
+      state = 'start';
+      requestAnimationFrame(tick);
+
+      window.addEventListener('beforeunload', function () {
+        if (state === 'playing' || state === 'paused') saveGame(true);
+        if (NET) NET.disconnect();
+      });
+
+      // Небольшой отладочный интерфейс (полезно для консоли разработчика)
+      window.Emberfall = {
+        player: player, quest: quest, enemies: enemies, scene: scene,
+        camera: camera, renderer: renderer,
+        save: function () { saveGame(false); },
+        load: loadGame,
+        spawnBoss: function (kind) { return spawnBoss(kind || 'warden'); },
+        spawnAllBosses: spawnAllBosses,
+        bossDead: bossDead,
+        damage: damagePlayer,
+        damageEnemy: damageEnemy,
+        killEnemy: killEnemy,
+        setYaw: function (v) { cameraYaw = v; },
+        getYaw: function () { return cameraYaw; },
+        chunkCount: function () { return Object.keys(chunks).length; },
+        chunkAt: function (x, z) { return Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK); },
+        updateChunks: updateChunks,
+        getGameMode: function () { return gameMode; },
+        setGameMode: setGameMode,
+        gear: gear,
+        buyItem: buyItem,
+        buySpend: buySpend,
+        spendItems: SPEND_ITEMS,
+        updateShopPanel: updateShopPanel,
+        updateInvPanel: updateInvPanel,
+        net: NET,
+        remotePlayers: remotePlayers,
+        refreshAccountUI: refreshAccountUI,
+        updateOnlineUI: updateOnlineUI
+      };
+
+      console.log('%cЭмберфолл загружен', 'color:#e7c37a;font-size:16px');
+    }
+  };
+})();

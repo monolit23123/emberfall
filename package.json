@@ -1,0 +1,20 @@
+{
+  "name": "emberfall-rpg",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Эмберфолл — 3D RPG-прототип на Three.js",
+  "scripts": {
+    "build": "esbuild js/entry.js --bundle --outfile=js/bundle.js --format=iife --target=es2020 --minify",
+    "postbuild": "node scripts/sync.js",
+    "watch": "esbuild js/entry.js --bundle --outfile=js/bundle.js --format=iife --target=es2020 --watch",
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.169.0"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}
