@@ -1903,6 +1903,7 @@
         }
         if (!player.quests || typeof player.quests !== 'object') player.quests = defaultQuests();
         if (!player.ach || typeof player.ach !== 'object') player.ach = defaultAchievements();
+          player.marketClaims = d.marketClaims && typeof d.marketClaims === 'object' ? d.marketClaims : {};
         if (typeof player.goldEarned !== 'number') player.goldEarned = Number(player.gold) || 0;
         if (typeof player.chestsOpened !== 'number') player.chestsOpened = 0;
         if (typeof player.bossesKilled !== 'number') player.bossesKilled = 0;
@@ -4123,11 +4124,12 @@
         { id:'m_potion3', icon:'🧪', name:'Набор зелий', desc:'3 зелья здоровья.', price:65, kind:'marketPotion', amount:3 },
         { id:'m_potion5', icon:'🧺', name:'Большой набор зелий', desc:'5 зелий здоровья.', price:100, kind:'marketPotion', amount:5 },
         { id:'m_elixir', icon:'⚗', name:'Эликсир силы', desc:'Временный бафф: урон и реген.', price:85, kind:'marketElixir' },
-        { id:'m_gold', icon:'💰', name:'Кошель странника', desc:'Немного золота из общих запасов.', price:0, kind:'marketGold', amount:90 },
+        { id:'m_gold', icon:'💰', name:'Кошель странника', desc:'Немного золота из общих запасов.', price:0, kind:'marketGold', amount:90, free:true },
         { id:'m_xp', icon:'✦', name:'Свиток опыта', desc:'Даёт немного опыта.', price:120, kind:'marketXp', amount:120 },
         { id:'m_repair', icon:'🛡', name:'Полевой набор', desc:'Полностью восстанавливает HP/MP/выносливость.', price:70, kind:'marketRefill' },
         { id:'m_sharpen', icon:'🗡', name:'Точильный камень', desc:'Следующая атака сильнее (+бафф урона).', price:95, kind:'marketBuff', buff:'dmg' },
-        { id:'m_map', icon:'🧭', name:'Карта путника', desc:'Подсказка о целях и ближайшей арене.', price:40, kind:'marketMap' }
+        { id:'m_map', icon:'🧭', name:'Карта путника', desc:'Подсказка о целях и ближайшей арене.', price:40, kind:'marketMap' },
+        { id:'m_gift', icon:'🎁', name:'Подарок мира', desc:'Бесплатный подарок: зелье + немного золота (1 раз за ротацию).', price:0, kind:'marketGift', free:true }
       ];
       function marketSlot(){ return Math.floor(Date.now() / (5*60*1000)); }
       function marketTimeLeft(){
@@ -4135,17 +4137,42 @@
         var m = Math.floor(ms/60000), sec = Math.floor((ms%60000)/1000);
         return m + ':' + String(sec).padStart(2,'0');
       }
+      function marketClaimKey(id){ return marketSlot() + '_' + id; }
+      function marketClaimed(id){
+        return !!(player.marketClaims && player.marketClaims[marketClaimKey(id)]);
+      }
+      function markMarketClaimed(id){
+        if (!player.marketClaims || typeof player.marketClaims !== 'object') player.marketClaims = {};
+        player.marketClaims[marketClaimKey(id)] = true;
+        // чистим старые ключи
+        var slot = marketSlot();
+        for (var k in player.marketClaims) {
+          if (Object.prototype.hasOwnProperty.call(player.marketClaims,k)) {
+            var n = parseInt(String(k).split('_')[0],10);
+            if (isFinite(n) && n < slot - 2) delete player.marketClaims[k];
+          }
+        }
+      }
       function getMarketStock(){
         var slot = marketSlot();
         var picks = [];
         var used = {};
+        // гарантируем хотя бы 1 бесплатный и 3 покупных
+        var freeIdx = slot % MARKET_POOL.length;
+        for (var f=0; f<MARKET_POOL.length; f++){
+          var fi = (freeIdx + f) % MARKET_POOL.length;
+          if (MARKET_POOL[fi].free) { picks.push(MARKET_POOL[fi]); used[fi]=true; break; }
+        }
         for (var i=0;i<MARKET_POOL.length && picks.length<4;i++){
           var idx = (slot*3 + i*2) % MARKET_POOL.length;
           var tries=0;
-          while(used[idx] && tries < MARKET_POOL.length){ idx=(idx+1)%MARKET_POOL.length; tries++; }
+          while((used[idx] || MARKET_POOL[idx].free) && tries < MARKET_POOL.length){ idx=(idx+1)%MARKET_POOL.length; tries++; }
+          if (used[idx]) continue;
           used[idx]=true;
           picks.push(MARKET_POOL[idx]);
         }
+        // если не набралось, добираем чем есть
+        for (var j=0;j<MARKET_POOL.length && picks.length<4;j++){ if(!used[j]){ used[j]=true; picks.push(MARKET_POOL[j]); } }
         return picks;
       }
       function renderSpendCards(items, grid) {
@@ -4216,17 +4243,20 @@
           for (var mi = 0; mi < mstock.length; mi++) {
             var ms = mstock[mi];
             var mprice = ms.price;
-            var canBuy = player.gold >= mprice;
-            var label = mprice > 0 ? ('Купить ' + mprice) : 'Забрать';
-            mhtml += '<div class="shopCard">' +
+            var isFree = !!ms.free || mprice <= 0;
+            var claimed = isFree && marketClaimed(ms.id);
+            var canBuy = isFree ? !claimed : (player.gold >= mprice);
+            var label = claimed ? 'Получено' : (isFree ? 'Получить' : ('Купить ' + mprice));
+            var priceText = claimed ? 'Бесплатно · уже получено' : (isFree ? 'Бесплатно (1 раз за ротацию)' : (mprice + ' зол.'));
+            mhtml += '<div class="shopCard' + (claimed ? ' owned' : '') + '">' +
               '<div class="top"><span class="ico">' + ms.icon + '</span><b>' + ms.name + '</b></div>' +
               '<small>' + ms.desc + '</small>' +
-              '<div class="buy"><span class="price">' + (mprice > 0 ? (mprice + ' зол.') : 'Бесплатно') + '</span>' +
+              '<div class="buy"><span class="price">' + priceText + '</span>' +
               '<button class="btn small" data-market="' + ms.id + '" ' + (canBuy ? '' : 'disabled') + '>' + label + '</button></div>' +
               '</div>';
           }
           if (marketGrid) marketGrid.innerHTML = mhtml;
-        } else         if (shopTab === 'gear') {
+        } else if (shopTab === 'gear') {
           var html = '';
           for (var i = 0; i < SHOP_ITEMS.length; i++) {
             var it = SHOP_ITEMS[i];
@@ -4354,8 +4384,10 @@
         var item = null;
         for (var i=0;i<stock.length;i++) if (stock[i].id === id) { item = stock[i]; break; }
         if (!item) { toast('Товар уже обновился.', 'red'); updateShopPanel(); return; }
-        if ((player.gold||0) < (item.price||0)) { toast('Не хватает золота.', 'red'); return; }
-        player.gold -= (item.price||0);
+        var isFree = !!item.free || (item.price||0) <= 0;
+        if (isFree && marketClaimed(item.id)) { toast('Уже получено в этой ротации.', 'red'); updateShopPanel(); return; }
+        if (!isFree && (player.gold||0) < (item.price||0)) { toast('Не хватает золота.', 'red'); return; }
+        if (!isFree) player.gold -= (item.price||0);
         if (item.kind === 'marketPotion') {
           player.potions = (player.potions||0) + (item.amount||1);
           toast('+' + (item.amount||1) + ' зелий', 'gold');
@@ -4365,6 +4397,7 @@
           toast('Эликсир активирован!', 'gold');
         } else if (item.kind === 'marketGold') {
           player.gold += (item.amount||0);
+          player.goldEarned = (player.goldEarned||0) + (item.amount||0);
           toast('+' + (item.amount||0) + ' золота', 'gold');
         } else if (item.kind === 'marketXp') {
           gainXp(item.amount||50);
@@ -4378,7 +4411,13 @@
         } else if (item.kind === 'marketMap') {
           player.mapHintUntil = Date.now() + 120000;
           toast('Карта путника активна на 2 минуты.', 'cyan');
+        } else if (item.kind === 'marketGift') {
+          player.potions = (player.potions||0) + 1;
+          player.gold += 35;
+          player.goldEarned = (player.goldEarned||0) + 35;
+          toast('Подарок получен: +1 зелье, +35 золота', 'gold');
         }
+        if (isFree) markMarketClaimed(item.id);
         sound.buy && sound.buy();
         updateShopPanel(); updateInvPanel(); updateHUD(); saveGame(true);
       }
@@ -4625,6 +4664,7 @@
           bossKills: quest.bossKills, bossDead: bossDead,
           sideQuests: player.quests,
           ach: player.ach,
+          marketClaims: player.marketClaims || {},
           x: player.pos.x, z: player.pos.z,
           chests: interactables.filter(function (o) { return o.kind === 'chest'; }).map(function (o) { return o.opened ? 1 : 0; }),
           playTime: playTime,
@@ -4783,6 +4823,7 @@
         player.upgrades = defaultUpgrades();
         player.quests = defaultQuests();
         player.ach = defaultAchievements();
+        player.marketClaims = {};
         player.aura = false;
         recalcStats(true);
         player.gold = 25; player.potions = 3;
