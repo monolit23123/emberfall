@@ -127,10 +127,26 @@
       // Ландшафт
       // ------------------------------------------------------------------
       // Три хранителя руин: разные модели, статы и способности.
+      // У каждого есть арена и две фазы (фаза 2 включается на 50% HP).
       var BOSS_DEFS = [
-        { kind: 'shade',  name: 'Тень чащи',      x: -22, z: -18, hp: 340, speed: 4.2, dmg: 20, xp: 140, gold: 90,  color: 0xa56bff, ability: 'blink',    sub: 'Телепортируется и бьёт из тени' },
-        { kind: 'ember',  name: 'Пепельный голем', x:  20, z: -34, hp: 460, speed: 2.2, dmg: 26, xp: 180, gold: 110, color: 0xff8a3c, ability: 'fireball', sub: 'Метает огненные шары' },
-        { kind: 'warden', name: 'Древний страж',   x:   0, z: -30, hp: 620, speed: 2.9, dmg: 27, xp: 260, gold: 180, color: 0xff5b70, ability: 'slam',     sub: 'Ударная волна и ярость' }
+        {
+          kind: 'shade', name: 'Тень чащи', x: -22, z: -18,
+          hp: 420, speed: 4.0, dmg: 16, xp: 180, gold: 120, color: 0xa56bff,
+          ability: 'blink', sub: 'Фаза 1: рывки из тени · Фаза 2: веер клинков и призыв',
+          arenaRadius: 18
+        },
+        {
+          kind: 'ember', name: 'Пепельный голем', x: 20, z: -34,
+          hp: 560, speed: 2.1, dmg: 20, xp: 220, gold: 150, color: 0xff8a3c,
+          ability: 'fireball', sub: 'Фаза 1: огненные шары · Фаза 2: залп и огненное кольцо',
+          arenaRadius: 20
+        },
+        {
+          kind: 'warden', name: 'Древний страж', x: 0, z: -30,
+          hp: 760, speed: 2.6, dmg: 22, xp: 320, gold: 220, color: 0xff5b70,
+          ability: 'slam', sub: 'Фаза 1: ударная волна · Фаза 2: землетряс и ярость',
+          arenaRadius: 22
+        }
       ];
 
       var VILLAGE = { x: 70, z: 24 };
@@ -142,6 +158,62 @@
         }
       ];
       var dungeonCleared = [];
+
+      // Биомы определяются по координатам мира: у каждой зоны свой цвет и обитатели.
+      function biomeAt(x, z) {
+        var dVillage = Math.hypot(x - VILLAGE.x, z - VILLAGE.z);
+        if (dVillage < 34) return 'meadow';
+        var dSpawn = Math.hypot(x, z - 8);
+        if (dSpawn < 40) return 'meadow';
+        var dBoss = Math.hypot(x, z + 30);
+        if (dBoss < 42) return 'ash';
+        var n = Math.sin(x * 0.018 + 1.7) + Math.cos(z * 0.021 - 0.4) + Math.sin((x + z) * 0.009);
+        if (n > 1.15) return 'frost';
+        if (n < -0.75) return 'forest';
+        return 'meadow';
+      }
+      function biomeName(id) {
+        if (id === 'ash') return 'Пепельные земли';
+        if (id === 'forest') return 'Тёмный лес';
+        if (id === 'frost') return 'Морозная долина';
+        return 'Луга Эмберфолла';
+      }
+      function biomeInfo(id) {
+        if (id === 'ash') {
+          return {
+            name: 'Пепельные земли',
+            groundA: 0x5a473d, groundB: 0x7a5a44, dirt: 0x6b4a35, rock: 0x5a4f4a,
+            grass: 0x6a5a3a, grassAlt: 0x8a6a46, flower: 0xff7a4a, flowerAlt: 0xffc06a,
+            leaf: [0x7a5a3a, 0x8a6a42, 0x5e4a32], bush: [0x6a4a32, 0x7a5a3a],
+            treeDensity: 0.35, grassDensity: 0.45, flowerDensity: 0.25, fog: 0x3a2a24
+          };
+        }
+        if (id === 'forest') {
+          return {
+            name: 'Тёмный лес',
+            groundA: 0x2f5a33, groundB: 0x4f7a3a, dirt: 0x5a4a35, rock: 0x55605a,
+            grass: 0x3e7a3a, grassAlt: 0x5f8f45, flower: 0xb57dff, flowerAlt: 0x7fd0ff,
+            leaf: [0x1f5a2a, 0x2f6f34, 0x3e7d3e], bush: [0x2a5a2f, 0x3a6a36],
+            treeDensity: 1.7, grassDensity: 1.1, flowerDensity: 0.7, fog: 0x1c2d22
+          };
+        }
+        if (id === 'frost') {
+          return {
+            name: 'Морозная долина',
+            groundA: 0x708a96, groundB: 0x9ab5bf, dirt: 0x7a7f83, rock: 0x8f9aa3,
+            grass: 0x8fb8c4, grassAlt: 0xb8d8df, flower: 0xbfe8ff, flowerAlt: 0xe8fbff,
+            leaf: [0x7fa6b4, 0x9ec0c8, 0x6e95a3], bush: [0x86aab6, 0xa6c6cf],
+            treeDensity: 0.7, grassDensity: 0.55, flowerDensity: 0.5, fog: 0x7a98ad
+          };
+        }
+        return {
+          name: 'Луга Эмберфолла',
+          groundA: 0x416b3c, groundB: 0x658a48, dirt: 0x6f5c42, rock: 0x4c5559,
+          grass: 0x4f8a42, grassAlt: 0x7aa64e, flower: 0xffd37a, flowerAlt: 0x8de8ff,
+          leaf: [0x355f32, 0x4d7a3f, 0x6a8e46], bush: [0x3f6a3a, 0x5a8346],
+          treeDensity: 1.0, grassDensity: 1.0, flowerDensity: 1.0, fog: 0x223344
+        };
+      }
 
       function terrainY(x, z) {
         return (Math.sin(x * 0.11) * Math.cos(z * 0.095) * 0.75 +
@@ -254,7 +326,7 @@
         new THREE.MeshStandardMaterial({ color: 0x4a7747, roughness: 0.95, flatShading: true }),
         new THREE.MeshStandardMaterial({ color: 0x27523a, roughness: 0.95, flatShading: true })
       ];
-      var rockMat = new THREE.MeshStandardMaterial({ color: 0x646b6d, roughness: 0.95, flatShading: true });
+      var rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
 
       // ------------------------------------------------------------------
       // Бесконечный мир: чанки 96×96, вокруг игрока держим 3×3.
@@ -328,6 +400,8 @@
         var group = new THREE.Group();
         group.position.set(cx * CHUNK, 0, cz * CHUNK);
         var rng = chunkRng(cx, cz);
+        var centerBiome = biomeAt(cx * CHUNK, cz * CHUNK);
+        var bi = biomeInfo(centerBiome);
 
         // Рельеф с аналитическими нормалями — швы между чанками не видны.
         var geo = new THREE.PlaneGeometry(CHUNK, CHUNK, CHUNK_SEG, CHUNK_SEG);
@@ -346,11 +420,15 @@
           var nx = -dx, ny = 2 * e, nz = -dz;
           var inv = 1 / Math.hypot(nx, ny, nz);
           normals[i * 3] = nx * inv; normals[i * 3 + 1] = ny * inv; normals[i * 3 + 2] = nz * inv;
+          var b = biomeAt(wx, wz);
+          var bb = biomeInfo(b);
           var n = Math.sin(wx * 0.28) * Math.cos(wz * 0.23) * 0.5 + 0.5;
-          tmpC.copy(cA).lerp(cB, n);
+          tmpC.setHex(bb.groundA).lerp(gcol.setHex(bb.groundB), n);
           var dh = Math.hypot(wx, wz);
-          if (dh < 11) tmpC.lerp(cDirt, 0.45 * (1 - dh / 11));
-          if (h > 0.85) tmpC.lerp(cRock, clamp((h - 0.85) / 0.9, 0, 0.7));
+          if (dh < 11) tmpC.lerp(gcol.setHex(bb.dirt), 0.45 * (1 - dh / 11));
+          if (h > 0.85) tmpC.lerp(gcol.setHex(bb.rock), clamp((h - 0.85) / 0.9, 0, 0.7));
+          // Пепельные земли чуть темнее у арены.
+          if (b === 'ash') tmpC.multiplyScalar(0.92);
           cols[i * 3] = tmpC.r; cols[i * 3 + 1] = tmpC.g; cols[i * 3 + 2] = tmpC.b;
         }
         geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
@@ -360,16 +438,19 @@
         group.add(terrain);
 
         // Трава
-        var GRASS_N = 280;
+        var GRASS_N = Math.floor(280 * bi.grassDensity);
         var grass = new THREE.InstancedMesh(bladeGeo, grassMat, GRASS_N);
         for (var gi = 0; gi < GRASS_N; gi++) {
           var gp = scatterPos(rng, cx, cz, 0);
-          dummy.position.set(gp.x, groundY(cx * CHUNK + gp.x, cz * CHUNK + gp.z) - 0.05, gp.z);
+          var gwx = cx * CHUNK + gp.x, gwz = cz * CHUNK + gp.z;
+          var gb = biomeInfo(biomeAt(gwx, gwz));
+          dummy.position.set(gp.x, groundY(gwx, gwz) - 0.05, gp.z);
           dummy.rotation.set(0, rng() * TAU, 0);
           var gs = 0.55 + rng() * 0.95;
           dummy.scale.set(gs, gs * (0.8 + rng() * 0.55), gs);
           dummy.updateMatrix(); grass.setMatrixAt(gi, dummy.matrix);
-          gcol.setHSL(0.21 + rng() * 0.09, 0.3 + rng() * 0.25, 0.28 + rng() * 0.2);
+          gcol.setHex(rng() < 0.5 ? gb.grass : gb.grassAlt);
+          gcol.offsetHSL((rng() - 0.5) * 0.04, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.08);
           grass.setColorAt(gi, gcol);
         }
         grass.instanceMatrix.needsUpdate = true;
@@ -377,17 +458,18 @@
         grass.frustumCulled = false;
         group.add(grass);
 
-        // Цветы
-        var FLOWER_N = 150;
+        // Цветы / светящиеся крупинки (в пепельном биоме — искры).
+        var FLOWER_N = Math.floor(150 * bi.flowerDensity);
         var flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, FLOWER_N);
         for (var fl = 0; fl < FLOWER_N; fl++) {
           var fp = scatterPos(rng, cx, cz, 0);
-          dummy.position.set(fp.x, groundY(cx * CHUNK + fp.x, cz * CHUNK + fp.z) - 0.02, fp.z);
+          var fwx = cx * CHUNK + fp.x, fwz = cz * CHUNK + fp.z;
+          var fb = biomeInfo(biomeAt(fwx, fwz));
+          dummy.position.set(fp.x, groundY(fwx, fwz) - 0.02, fp.z);
           dummy.rotation.set(0, rng() * TAU, 0);
           dummy.scale.setScalar(0.6 + rng() * 0.7);
           dummy.updateMatrix(); flowers.setMatrixAt(fl, dummy.matrix);
-          gcol.setHSL(rng() < 0.5 ? 0.08 + rng() * 0.05 : 0.55 + rng() * 0.2,
-                      0.5 + rng() * 0.35, 0.5 + rng() * 0.22);
+          gcol.setHex(rng() < 0.5 ? fb.flower : fb.flowerAlt);
           flowers.setColorAt(fl, gcol);
         }
         flowers.instanceMatrix.needsUpdate = true;
@@ -396,14 +478,16 @@
         group.add(flowers);
 
         // Деревья: ствол + три яруса листвы инстансами.
-        var TREE_N = 7;
+        var TREE_N = Math.max(2, Math.floor(7 * bi.treeDensity));
         var treePos = [];
         for (var t = 0; t < TREE_N; t++) treePos.push(scatterPos(rng, cx, cz, 11));
         var trunks = new THREE.InstancedMesh(trunkGeo, barkMat, TREE_N);
         var foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, TREE_N * 3);
         for (var ti = 0; ti < TREE_N; ti++) {
           var tp = treePos[ti];
-          var gy = groundY(cx * CHUNK + tp.x, cz * CHUNK + tp.z);
+          var twx = cx * CHUNK + tp.x, twz = cz * CHUNK + tp.z;
+          var tb = biomeInfo(biomeAt(twx, twz));
+          var gy = groundY(twx, twz);
           var ts = 0.8 + rng() * 0.85;
           dummy.position.set(tp.x, gy, tp.z);
           dummy.rotation.set(0, rng() * TAU, 0);
@@ -417,7 +501,8 @@
             dummy.rotation.set(rng() * 3, rng() * 3, rng() * 3);
             dummy.scale.set(fr, fr * (0.75 + rng() * 0.3), fr);
             dummy.updateMatrix(); foliage.setMatrixAt(ti * 3 + k, dummy.matrix);
-            foliage.setColorAt(ti * 3 + k, leafMats[Math.floor(rng() * leafMats.length)].color);
+            gcol.setHex(tb.leaf[Math.floor(rng() * tb.leaf.length)]);
+            foliage.setColorAt(ti * 3 + k, gcol);
           }
         }
         trunks.instanceMatrix.needsUpdate = true;
@@ -427,31 +512,39 @@
         group.add(trunks); group.add(foliage);
 
         // Камни
-        var ROCK_N = 11;
+        var ROCK_N = Math.floor(11 * (centerBiome === 'ash' ? 1.8 : (centerBiome === 'frost' ? 1.3 : 1)));
         var rocks = new THREE.InstancedMesh(rockGeo, rockMat, ROCK_N);
         for (var ri = 0; ri < ROCK_N; ri++) {
           var rp = scatterPos(rng, cx, cz, 2);
+          var rwx = cx * CHUNK + rp.x, rwz = cz * CHUNK + rp.z;
+          var rb = biomeInfo(biomeAt(rwx, rwz));
           var rs = 0.35 + rng() * 1.15;
-          dummy.position.set(rp.x, groundY(cx * CHUNK + rp.x, cz * CHUNK + rp.z) + 0.2 * rs, rp.z);
+          dummy.position.set(rp.x, groundY(rwx, rwz) + 0.2 * rs, rp.z);
           dummy.rotation.set(rng() * 3, rng() * 3, rng() * 3);
           dummy.scale.set(rs, rs * (0.5 + rng() * 0.4), rs);
           dummy.updateMatrix(); rocks.setMatrixAt(ri, dummy.matrix);
+          gcol.setHex(rb.rock).offsetHSL(0, 0, (rng() - 0.5) * 0.08);
+          rocks.setColorAt(ri, gcol);
         }
         rocks.instanceMatrix.needsUpdate = true;
+        if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
         rocks.castShadow = true; rocks.receiveShadow = true;
         group.add(rocks);
 
         // Кусты
-        var BUSH_N = 14;
+        var BUSH_N = Math.floor(14 * (centerBiome === 'forest' ? 1.5 : (centerBiome === 'ash' ? 0.4 : 1)));
         var bushes = new THREE.InstancedMesh(bushGeo, bushMat, BUSH_N);
-        for (var bi = 0; bi < BUSH_N; bi++) {
+        for (var bi2 = 0; bi2 < BUSH_N; bi2++) {
           var bp = scatterPos(rng, cx, cz, 2);
+          var bwx = cx * CHUNK + bp.x, bwz = cz * CHUNK + bp.z;
+          var bb2 = biomeInfo(biomeAt(bwx, bwz));
           var bs = 0.5 + rng() * 0.7;
-          dummy.position.set(bp.x, groundY(cx * CHUNK + bp.x, cz * CHUNK + bp.z) + 0.35 * bs, bp.z);
+          dummy.position.set(bp.x, groundY(bwx, bwz) + 0.35 * bs, bp.z);
           dummy.rotation.set(0, rng() * TAU, 0);
           dummy.scale.set(bs, bs * 0.7, bs);
-          dummy.updateMatrix(); bushes.setMatrixAt(bi, dummy.matrix);
-          bushes.setColorAt(bi, leafMats[Math.floor(rng() * leafMats.length)].color);
+          dummy.updateMatrix(); bushes.setMatrixAt(bi2, dummy.matrix);
+          gcol.setHex(bb2.bush[Math.floor(rng() * bb2.bush.length)]);
+          bushes.setColorAt(bi2, gcol);
         }
         bushes.instanceMatrix.needsUpdate = true;
         if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
@@ -1582,23 +1675,34 @@
       var spawnTimer = 0;
 
       var chestPositions = [[-9, 2], [16, -16], [-20, -12], [7, -45], [-6, -44]];
+      // Часть сундуков содержит VIP-награды (одноразово, сохраняется по opened-флагу).
+      var chestVipLoot = [null, 'vipCrown', null, 'vipWings', 'vipPet'];
       for (var ci = 0; ci < chestPositions.length; ci++) {
         var chx = chestPositions[ci][0], chz = chestPositions[ci][1];
         var chest = new THREE.Group();
-        var body = mesh(new THREE.BoxGeometry(1.1, 0.6, 0.75), new THREE.MeshStandardMaterial({ color: 0x5a3c26, roughness: 0.9 }));
+        var vipLoot = chestVipLoot[ci] || null;
+        var body = mesh(new THREE.BoxGeometry(1.1, 0.6, 0.75), new THREE.MeshStandardMaterial({ color: vipLoot ? 0x5a3f1a : 0x5a3c26, roughness: 0.85 }));
         body.position.y = 0.3; chest.add(body);
         var lidPivot = new THREE.Group();
         lidPivot.position.set(0, 0.6, -0.36);
-        var lid = mesh(new THREE.BoxGeometry(1.14, 0.24, 0.8), new THREE.MeshStandardMaterial({ color: 0x6b4930, roughness: 0.9 }));
+        var lid = mesh(new THREE.BoxGeometry(1.14, 0.24, 0.8), new THREE.MeshStandardMaterial({ color: vipLoot ? 0x7a5a2a : 0x6b4930, roughness: 0.85 }));
         lid.position.z = 0.36; lidPivot.add(lid); chest.add(lidPivot);
         var trim = mesh(new THREE.BoxGeometry(1.16, 0.12, 0.8), new THREE.MeshStandardMaterial({ color: 0xc9a24f, metalness: 0.8, roughness: 0.3 }));
         trim.position.y = 0.63; chest.add(trim);
         var lock = mesh(new THREE.BoxGeometry(0.16, 0.2, 0.08), new THREE.MeshStandardMaterial({ color: 0xe7c37a, emissive: 0x6b4c17, emissiveIntensity: 1, metalness: 0.8 }));
         lock.position.set(0, 0.55, 0.4); chest.add(lock);
+        if (vipLoot) {
+          var glow = new THREE.PointLight(0xffd36a, 1.8, 7, 2);
+          glow.position.set(0, 1.0, 0);
+          chest.add(glow);
+          var mark = mesh(new THREE.TorusGeometry(0.42, 0.04, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.85 }));
+          mark.rotation.x = -Math.PI / 2; mark.position.y = 0.03;
+          chest.add(mark);
+        }
         chest.position.set(chx, groundY(chx, chz), chz);
         chest.rotation.y = rand(-0.5, 0.5);
         scene.add(chest);
-        interactables.push({ kind: 'chest', pos: new THREE.Vector3(chx, 0, chz), group: chest, lid: lidPivot, opened: false, index: ci });
+        interactables.push({ kind: 'chest', pos: new THREE.Vector3(chx, 0, chz), group: chest, lid: lidPivot, opened: false, index: ci, vipLoot: vipLoot });
       }
       interactables.push({
         kind: 'fire', pos: new THREE.Vector3(0, 0, 14), group: fireGroup
@@ -1742,6 +1846,58 @@
         spawnVillager('villager', VILLAGE.x + rand(-15, 15), VILLAGE.z + rand(-14, 14));
       }
 
+      // Арены хранителей: видимые круги, обелиски и руны.
+      var bossArenas = [];
+      function makeBossArena(def) {
+        var g = new THREE.Group();
+        var gy = groundY(def.x, def.z);
+        g.position.set(def.x, gy, def.z);
+        var ring = new THREE.Mesh(
+          new THREE.RingGeometry(def.arenaRadius - 0.7, def.arenaRadius + 0.7, 72),
+          new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.08;
+        g.add(ring);
+        var inner = new THREE.Mesh(
+          new THREE.RingGeometry(2.2, 2.7, 48),
+          new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+        );
+        inner.rotation.x = -Math.PI / 2;
+        inner.position.y = 0.07;
+        g.add(inner);
+        for (var i = 0; i < 8; i++) {
+          var a = (i / 8) * TAU;
+          var px = Math.cos(a) * def.arenaRadius;
+          var pz = Math.sin(a) * def.arenaRadius;
+          var py = groundY(def.x + px, def.z + pz) - gy;
+          var pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 2.8, 7), stoneDark);
+          pillar.position.set(px, py + 1.4, pz);
+          pillar.castShadow = true; pillar.receiveShadow = true;
+          g.add(pillar);
+          var cap = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 8), new THREE.MeshStandardMaterial({
+            color: def.color, emissive: def.color, emissiveIntensity: 1.8, roughness: 0.25
+          }));
+          cap.position.set(px, py + 2.9, pz);
+          g.add(cap);
+          var pl = new THREE.PointLight(def.color, 1.2, 10, 2);
+          pl.position.set(px, py + 3.1, pz);
+          g.add(pl);
+        }
+        var runeMat = new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.5 });
+        for (var r = 0; r < 6; r++) {
+          var ra = (r / 6) * TAU;
+          var rune = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.06, 2.2), runeMat);
+          rune.position.set(Math.cos(ra) * (def.arenaRadius * 0.55), 0.09, Math.sin(ra) * (def.arenaRadius * 0.55));
+          rune.rotation.y = ra;
+          g.add(rune);
+        }
+        scene.add(g);
+        bossArenas.push({ def: def, group: g, ring: ring, inner: inner });
+        return g;
+      }
+      for (var bai = 0; bai < BOSS_DEFS.length; bai++) makeBossArena(BOSS_DEFS[bai]);
+
       // Подземелье: вход в мире и арена с мини-боссом.
       function buildDungeon(du) {
         var entry = makePortal(du.ex, du.ez, 0x9a6bff, false);
@@ -1875,26 +2031,51 @@
       // Враги
       // ------------------------------------------------------------------
       var ENEMY_TYPES = {
-        wisp:          { name: 'Светляк-дух',     hp: 42,  speed: 3.1, dmg: 8,  xp: 16, gold: 6,  aggro: 15, range: 1.7, scale: 1,    color: 0x8de8ff },
-        goblin:        { name: 'Гоблин-воин',     hp: 54,  speed: 3.7, dmg: 10, xp: 20, gold: 9,  aggro: 18, range: 1.8, scale: 1,    color: 0x9dd866 },
-        goblin_archer: { name: 'Гоблин-лучник',   hp: 40,  speed: 3.0, dmg: 9,  xp: 23, gold: 10, aggro: 21, range: 12,  scale: 1,    color: 0xffd27a, ranged: true },
-        goblin_shaman: { name: 'Гоблин-шаман',    hp: 50,  speed: 2.6, dmg: 11, xp: 30, gold: 15, aggro: 19, range: 11,  scale: 1,    color: 0x8cff9a, ranged: true, heal: 22 },
-        skeleton:      { name: 'Скелет',          hp: 72,  speed: 3.3, dmg: 13, xp: 27, gold: 12, aggro: 16, range: 2.0, scale: 1,    color: 0xe6e2d0 },
-        raider:        { name: 'Разбойник',       hp: 66,  speed: 3.4, dmg: 12, xp: 24, gold: 11, aggro: 14, range: 2.0, scale: 1,    color: 0xffb46b },
-        orc:           { name: 'Орк-берсерк',     hp: 155, speed: 2.7, dmg: 21, xp: 55, gold: 26, aggro: 17, range: 2.4, scale: 1.15, color: 0x8fbf62, charge: true },
-        golem:         { name: 'Каменный голем',  hp: 120, speed: 1.9, dmg: 19, xp: 45, gold: 20, aggro: 12, range: 2.4, scale: 1,    color: 0xc2c8b8 }
+        wisp:          { name: 'Светляк-дух',     hp: 48,  speed: 3.0, dmg: 8,  xp: 18, gold: 7,  aggro: 15, range: 1.7, scale: 1,    color: 0x8de8ff },
+        goblin:        { name: 'Гоблин-воин',     hp: 62,  speed: 3.5, dmg: 10, xp: 22, gold: 9,  aggro: 17, range: 1.8, scale: 0.9,  color: 0x7fd36a },
+        goblin_archer: { name: 'Гоблин-лучник',   hp: 46,  speed: 3.0, dmg: 9,  xp: 24, gold: 10, aggro: 22, range: 12,  scale: 1,    color: 0xffd27a, ranged: true },
+        goblin_shaman: { name: 'Гоблин-шаман',    hp: 58,  speed: 2.6, dmg: 10, xp: 32, gold: 15, aggro: 20, range: 11,  scale: 1,    color: 0x8cff9a, ranged: true, heal: 22 },
+        skeleton:      { name: 'Скелет',          hp: 82,  speed: 3.1, dmg: 12, xp: 30, gold: 12, aggro: 16, range: 2.0, scale: 1,    color: 0xe6e2d0 },
+        raider:        { name: 'Разбойник',       hp: 74,  speed: 3.3, dmg: 11, xp: 26, gold: 11, aggro: 14, range: 2.0, scale: 1,    color: 0xffb46b },
+        orc:           { name: 'Орк-берсерк',     hp: 170, speed: 2.6, dmg: 18, xp: 58, gold: 26, aggro: 17, range: 2.4, scale: 1.15, color: 0x8fbf62, charge: true },
+        golem:         { name: 'Каменный голем',  hp: 145, speed: 1.8, dmg: 16, xp: 50, gold: 22, aggro: 12, range: 2.4, scale: 1,    color: 0xc2c8b8 }
       };
+
+      function pickEnemyType(x, z) {
+        var b = biomeAt(x, z);
+        var lvl = player.level || 1;
+        var pool;
+        if (b === 'ash') {
+          pool = lvl < 3 ? ['skeleton', 'raider', 'goblin_shaman', 'skeleton']
+                         : ['skeleton', 'orc', 'goblin_shaman', 'raider', 'skeleton'];
+        } else if (b === 'forest') {
+          pool = lvl < 2 ? ['goblin', 'goblin', 'goblin_archer', 'wisp']
+                         : ['goblin', 'goblin_archer', 'goblin_shaman', 'skeleton', 'raider'];
+        } else if (b === 'frost') {
+          pool = lvl < 3 ? ['wisp', 'skeleton', 'goblin_archer', 'skeleton']
+                         : ['skeleton', 'orc', 'golem', 'wisp', 'goblin_shaman'];
+        } else {
+          pool = lvl < 2 ? ['wisp', 'goblin', 'goblin', 'goblin_archer']
+                         : (lvl < 4 ? ['goblin', 'goblin_archer', 'skeleton', 'raider', 'wisp']
+                                    : ['goblin', 'goblin_archer', 'raider', 'skeleton', 'orc', 'goblin_shaman']);
+        }
+        // Немного ограничиваем тяжёлых мобов на низком уровне.
+        if (lvl < 4) pool = pool.filter(function (t) { return t !== 'orc' && t !== 'golem'; });
+        if (lvl < 3) pool = pool.filter(function (t) { return t !== 'goblin_shaman'; });
+        if (!pool.length) pool = ['wisp', 'goblin'];
+        return pick(pool);
+      }
 
       function spawnEnemy(type, x, z) {
         var def = ENEMY_TYPES[type] || ENEMY_TYPES.wisp;
         var vis = makeEnemyMesh(type);
-        var hpScale = 1 + (player.level - 1) * 0.14;
+        var hpScale = 1 + (player.level - 1) * 0.1;
         var e = {
           type: type, name: def.name, vis: vis, group: vis.group, bar: vis.bar,
           pos: new THREE.Vector3(x, groundY(x, z), z),
           home: new THREE.Vector3(x, groundY(x, z), z),
           hp: def.hp * hpScale, maxHp: def.hp * hpScale,
-          speed: def.speed, dmg: def.dmg * (1 + (player.level - 1) * 0.08),
+          speed: def.speed, dmg: def.dmg * (1 + (player.level - 1) * 0.05),
           xp: def.xp, gold: def.gold, aggro: def.aggro, range: def.range,
           color: def.color || 0xffb46b, ranged: !!def.ranged, baseScale: def.scale || 1,
           healCd: def.heal ? rand(3, 6) : 0, chargeCd: def.charge ? rand(4, 8) : 0,
@@ -1915,19 +2096,25 @@
           if (BOSS_DEFS[d].kind === kind) { def = BOSS_DEFS[d]; idx = d; break; }
         }
         if (!def || bossDead[idx]) return null;
+        // Не создаём дубликат, если босс уже жив.
+        for (var ex = 0; ex < enemies.length; ex++) {
+          var eb = enemies[ex];
+          if (eb.boss && eb.bossIndex === idx && !eb.dead) return eb;
+        }
         var vis = makeEnemyMesh(kind);
-        var hpScale = 1 + Math.max(0, player.level - 3) * 0.06;
+        var hpScale = 1 + Math.max(0, player.level - 3) * 0.08;
         var e = {
           type: kind, name: def.name, vis: vis, group: vis.group, bar: vis.bar,
           pos: new THREE.Vector3(def.x, groundY(def.x, def.z), def.z),
           home: new THREE.Vector3(def.x, groundY(def.x, def.z), def.z),
           hp: def.hp * hpScale, maxHp: def.hp * hpScale,
           speed: def.speed, dmg: def.dmg * (1 + Math.max(0, player.level - 3) * 0.05),
-          xp: def.xp, gold: def.gold, aggro: 38, range: kind === 'warden' ? 3.2 : 2.4,
+          xp: def.xp, gold: def.gold, aggro: (def.arenaRadius || 18) + 10, range: kind === 'warden' ? 3.2 : 2.5,
           attackCd: 1.2, windup: 0, flash: 0, dead: false, deathT: 0,
           wanderT: 0, wanderDir: new THREE.Vector3(), hitCd: 0,
           boss: true, bossKind: kind, bossIndex: idx, color: def.color,
-          specialCd: rand(2.5, 4.5), phase2: false
+          specialCd: rand(2.5, 4.5), phase2: false, summoned: false,
+          arenaRadius: def.arenaRadius || 18
         };
         vis.group.position.copy(e.pos);
         scene.add(vis.group);
@@ -2055,7 +2242,8 @@
         if (e.type === 'orc') trackQuest('orcs', 1);
         var earned = Math.max(1, Math.round(e.gold * goldMultiplier()));
         player.gold += earned;
-        if (Math.random() < (e.boss ? 1 : 0.13)) player.potions++;
+        if (Math.random() < (e.boss ? 1 : 0.1)) player.potions++;
+        if (e.boss) { player.potions++; player.gold += 25; } // бонус за босса
         var pos = new THREE.Vector3(e.pos.x, e.pos.y + 1, e.pos.z);
         burst(pos, e.boss ? 0xff5f80 : (e.color || 0xffb46b), e.boss ? 60 : 16, e.boss ? 8 : 4.5, 0.9, e.boss ? 0.18 : 0.09);
         floater('+' + earned + ' зол.', pos, 'dmg');
@@ -2141,7 +2329,7 @@
         while (player.xp >= player.xpNext) {
           player.xp -= player.xpNext;
           player.level++;
-          player.xpNext = Math.round(player.xpNext * 1.32 + 24);
+          player.xpNext = Math.round(player.xpNext * 1.28 + 28);
           player.skillPoints++;
           recalcStats(true);
           setQuestProgress('level', player.level);
@@ -2174,15 +2362,15 @@
 
       function eDefense() {
         var armor = ARMORS[gear.armor] || ARMORS.cloak;
-        return 2 + Math.floor(player.level * 0.8) + armor.def + (player.upgrades.armor || 0) * 2;
+        return 2 + Math.floor(player.level * 0.6) + armor.def + (player.upgrades.armor || 0) * 2;
       }
       function meleeDamage() {
         var blade = (player.upgrades.vipBlade || 0) > 0 ? 1.25 : 1;
-        return Math.round((9 + player.str * 1.7 + player.level * 2.2) * currentWeapon().dmg * blade);
+        return Math.round((8 + player.str * 1.45 + player.level * 1.8) * currentWeapon().dmg * blade);
       }
       function spellDamage() {
-        return Math.round((14 + player.int * 2.0 + player.level * 1.5) *
-          (gear.weapon === 'staff' ? 1.15 : 1));
+        return Math.round((12 + player.int * 1.75 + player.level * 1.2) *
+          (gear.weapon === 'staff' ? 1.2 : 1));
       }
 
       function spawnPlayerShot(kind, dir, dmg) {
@@ -2304,20 +2492,39 @@
           best.opened = true;
           best.lid.rotation.x = -1.9;
           var g = Math.round((best.reward || randInt(24, 58)) * goldMultiplier());
-          var potionFound = Math.random() < 0.65;
+          var potionFound = Math.random() < 0.45;
           player.gold += g;
           if (potionFound) player.potions++;
           trackQuest('chests', 1);
+          var lootMsg = '';
+          if (best.vipLoot) {
+            var vid = best.vipLoot;
+            var already = (Number(player.upgrades[vid]) || 0) > 0;
+            if (already) {
+              var comp = 120;
+              player.gold += comp;
+              lootMsg = ' · VIP-награда уже была, компенсация +' + comp + ' зол.';
+            } else {
+              player.upgrades[vid] = 1;
+              ensureUpgrades();
+              var vipItem = findSpend(vid);
+              lootMsg = ' · VIP-награда: ' + (vipItem ? vipItem.name : vid) + '!';
+              if (vid === 'vipWings' || vid === 'vipCrown' || vid === 'vipPet' || vid === 'vipAura' || vid === 'vipBlade') {
+                burst(new THREE.Vector3(best.pos.x, best.pos.y + 1.2, best.pos.z), 0xffd36a, 28, 4.5, 1.0, 0.1);
+              }
+            }
+          }
           if (best.dungeon) {
             var di = DUNGEONS.indexOf(best.dungeon);
             if (di >= 0) dungeonCleared[di] = true;
             trackQuest('dungeons', 1);
-            toast('Награда подземелья: +' + g + ' золота!', 'gold');
+            toast('Награда подземелья: +' + g + ' золота' + (potionFound ? ' и зелье' : '') + lootMsg, 'gold');
           } else {
-            toast('Сундук: +' + g + ' золота' + (potionFound ? ' и зелье' : ''), 'gold');
+            toast('Сундук: +' + g + ' золота' + (potionFound ? ' и зелье' : '') + lootMsg, 'gold');
           }
           burst(new THREE.Vector3(best.pos.x, best.pos.y + 0.8, best.pos.z), 0xe7c37a, 22, 3.5, 0.9, 0.09);
           sound.open();
+          updateShopPanel();
         } else if (best.kind === 'shop') {
           openPanel('shopPanel');
           return;
@@ -2498,6 +2705,16 @@
           }
 
           e.pos.y = groundY(e.pos.x, e.pos.z);
+          // Босс не покидает арену.
+          if (e.boss && e.arenaRadius && !e.dungeon) {
+            var hd = Math.hypot(e.pos.x - e.home.x, e.pos.z - e.home.z);
+            if (hd > e.arenaRadius) {
+              var k = e.arenaRadius / hd;
+              e.pos.x = e.home.x + (e.pos.x - e.home.x) * k;
+              e.pos.z = e.home.z + (e.pos.z - e.home.z) * k;
+              e.pos.y = groundY(e.pos.x, e.pos.z);
+            }
+          }
           // Расталкивание врагов
           for (var j = 0; j < enemies.length; j++) {
             var o = enemies[j];
@@ -2530,50 +2747,125 @@
             if (v.legR) v.legR.rotation.x = -w2;
           }
           if (e.boss) {
+            // Арена: босс привязан к своему алтарю.
+            if (e.arenaRadius && !e.dungeon) {
+              var homeDist = e.pos.distanceTo(e.home);
+              var playerHomeDist = player.pos.distanceTo(e.home);
+              if (homeDist > e.arenaRadius) {
+                var back = new THREE.Vector3().subVectors(e.home, e.pos).setY(0).normalize();
+                e.pos.addScaledVector(back, Math.max(2, homeDist - e.arenaRadius) * dt * 3);
+              }
+              // Если игрок убежал далеко — босс сбрасывается и лечится.
+              if (playerHomeDist > e.arenaRadius + 14 && !e.windup) {
+                if (homeDist > 1.5) {
+                  var ret = new THREE.Vector3().subVectors(e.home, e.pos).setY(0);
+                  var rl = ret.length();
+                  if (rl > 0.01) e.pos.addScaledVector(ret.normalize(), Math.min(rl, e.speed * 1.4 * dt));
+                } else {
+                  e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.08 * dt);
+                  if (e.phase2 && e.hp >= e.maxHp * 0.99) e.phase2 = false;
+                }
+                chasing = false;
+              }
+            }
+
             if (!e.phase2 && e.hp < e.maxHp * 0.5) {
               e.phase2 = true;
-              toast(e.name + ' в ярости!', 'red');
-              ringEffect(e.pos, e.color, 7);
-              burst(new THREE.Vector3(e.pos.x, e.pos.y + 2, e.pos.z), e.color, 26, 5, 0.9, 0.11);
-              shake = 1;
+              toast(e.name + ': ФАЗА 2 — ярость!', 'red');
+              ringEffect(e.pos, e.color, 8);
+              burst(new THREE.Vector3(e.pos.x, e.pos.y + 2, e.pos.z), e.color, 40, 6, 1.0, 0.12);
+              shake = Math.max(shake, 1.2);
+              sound.boss();
+              // В фазе 2 Тень один раз призывает помощников.
+              if (e.bossKind === 'shade' && !e.summoned) {
+                e.summoned = true;
+                for (var si2 = 0; si2 < 2; si2++) {
+                  var sa2 = (si2 / 2) * TAU;
+                  var sx = e.pos.x + Math.cos(sa2) * 4;
+                  var sz = e.pos.z + Math.sin(sa2) * 4;
+                  var minion = spawnEnemy('wisp', sx, sz);
+                  minion.home.set(e.home.x, e.home.y, e.home.z);
+                }
+                toast('Тень призвала духов!', 'red');
+              }
             }
+
             e.specialCd -= dt;
             if (e.specialCd <= 0 && chasing) {
-              e.specialCd = (e.phase2 ? 3.2 : 5.2) + rand(0, 1);
+              e.specialCd = (e.phase2 ? 2.2 : 4.2) + rand(0, 1.2);
               if (e.bossKind === 'shade') {
-                // Мгновенный рывок за спину игроку и удар из тени
+                // Рывок за спину. В фазе 2 — ещё и веер теневых клинков.
                 var behind = new THREE.Vector3(player.pos.x - dir.x * 3.1, 0, player.pos.z - dir.z * 3.1);
                 burst(new THREE.Vector3(e.pos.x, e.pos.y + 1.8, e.pos.z), 0xa56bff, 28, 5, 0.8, 0.12);
                 e.pos.set(behind.x, groundY(behind.x, behind.z), behind.z);
                 ringEffect(e.pos, 0xa56bff, 3.4);
                 burst(new THREE.Vector3(e.pos.x, e.pos.y + 1.8, e.pos.z), 0xc9a2ff, 34, 6, 0.9, 0.13);
-                e.attackCd = 0.3;
-                e.windup = 0.35;
+                e.attackCd = 0.25;
+                e.windup = 0.28;
                 shake = Math.max(shake, 0.5);
+                if (e.phase2) {
+                  var baseA = Math.atan2(dir.x, dir.z);
+                  for (var fan = -1; fan <= 1; fan++) {
+                    var aa = baseA + fan * 0.28;
+                    spawnHostileProjectile(
+                      new THREE.Vector3(e.pos.x, e.pos.y + 1.8, e.pos.z),
+                      new THREE.Vector3(Math.sin(aa), 0, Math.cos(aa)),
+                      e.dmg * 0.55,
+                      0xb07cff
+                    );
+                  }
+                }
               } else if (e.bossKind === 'ember') {
-                // Огненный снаряд
+                // Фаза 1: один шар. Фаза 2: залп из 3 и огненное кольцо.
                 var startF = new THREE.Vector3(e.pos.x, e.pos.y + 2.6, e.pos.z);
                 var aim = new THREE.Vector3().subVectors(player.pos, e.pos).setY(0).normalize();
-                spawnHostileProjectile(startF, aim, e.dmg * 0.85, e.color);
+                spawnHostileProjectile(startF, aim, e.dmg * 0.8, e.color);
                 burst(startF, 0xffb45e, 16, 4, 0.7, 0.1);
+                if (e.phase2) {
+                  var baseE = Math.atan2(aim.x, aim.z);
+                  for (var ef = -1; ef <= 1; ef += 2) {
+                    var ea = baseE + ef * 0.32;
+                    spawnHostileProjectile(startF.clone(),
+                      new THREE.Vector3(Math.sin(ea), 0, Math.cos(ea)),
+                      e.dmg * 0.7, 0xff7a2a);
+                  }
+                  ringEffect(e.pos, 0xff8a3c, 5.5);
+                  if (dist < 6.5) damagePlayer(e.dmg * 0.55, e.pos);
+                  shake = Math.max(shake, 0.5);
+                }
               } else {
-                ringEffect(e.pos, e.color, 5.5);
-                if (dist < 6.2) damagePlayer(e.dmg * 0.75, e.pos);
-                shake = Math.max(shake, 0.6);
+                // Страж: ударная волна. В фазе 2 шире и сильнее.
+                var slamR = e.phase2 ? 8.5 : 6.0;
+                ringEffect(e.pos, e.color, slamR * 0.9);
+                burst(new THREE.Vector3(e.pos.x, e.pos.y + 1.2, e.pos.z), e.color, e.phase2 ? 34 : 20, 5, 0.8, 0.1);
+                if (dist < slamR) damagePlayer(e.dmg * (e.phase2 ? 0.9 : 0.7), e.pos);
+                shake = Math.max(shake, e.phase2 ? 1.0 : 0.6);
+                if (e.phase2) {
+                  // Землетряс: 6 осколков по кругу.
+                  for (var sk = 0; sk < 6; sk++) {
+                    var sa = (sk / 6) * TAU;
+                    spawnHostileProjectile(
+                      new THREE.Vector3(e.pos.x, e.pos.y + 1.2, e.pos.z),
+                      new THREE.Vector3(Math.cos(sa), 0, Math.sin(sa)),
+                      e.dmg * 0.45,
+                      0xff8a96
+                    );
+                  }
+                }
               }
             }
             if (e.vis.parts.cape) e.vis.parts.cape.rotation.x = -0.1 + Math.sin(time * 2.5) * 0.06;
             if (e.vis.parts.blades) {
               for (var bi = 0; bi < e.vis.parts.blades.length; bi++) {
                 var bl2 = e.vis.parts.blades[bi];
-                bl2.rotation.y += dt * (e.phase2 ? 3.4 : 1.8);
+                bl2.rotation.y += dt * (e.phase2 ? 3.8 : 1.8);
                 bl2.position.y = 2.35 + Math.sin(time * 2.5 + bi * 2) * 0.28;
               }
             }
-            if (e.vis.parts.ring) e.vis.parts.ring.rotation.z += dt * 1.4;
+            if (e.vis.parts.ring) e.vis.parts.ring.rotation.z += dt * (e.phase2 ? 2.2 : 1.4);
             if (e.vis.parts.shards) {
               for (var si = 0; si < e.vis.parts.shards.length; si++) {
-                var ang2 = time * (e.phase2 ? 2.2 : 1.1) + (si / e.vis.parts.shards.length) * TAU;
+                var ang2 = time * (e.phase2 ? 2.4 : 1.1) + (si / e.vis.parts.shards.length) * TAU;
                 var sh2 = e.vis.parts.shards[si];
                 sh2.position.set(Math.cos(ang2) * 1.7, 3.4 + Math.sin(time * 2 + si) * 0.35, Math.sin(ang2) * 1.7);
                 sh2.rotation.y += dt * 2;
@@ -2581,7 +2873,7 @@
             }
             if (e.vis.parts.flames) {
               for (var fi = 0; fi < e.vis.parts.flames.length; fi++) {
-                e.vis.parts.flames[fi].scale.y = 0.8 + Math.sin(time * 9 + fi * 2) * 0.25;
+                e.vis.parts.flames[fi].scale.y = 0.8 + Math.sin(time * (e.phase2 ? 13 : 9) + fi * 2) * (e.phase2 ? 0.45 : 0.25);
               }
             }
           }
@@ -2701,18 +2993,21 @@
         spawnTimer -= dt;
         var aliveNormals = 0;
         for (var i = 0; i < enemies.length; i++) if (!enemies[i].dead && !enemies[i].boss) aliveNormals++;
-        if (spawnTimer <= 0 && aliveNormals < 14 && quest.stage < 2) {
-          spawnTimer = rand(3, 6);
+        var cap = 12 + Math.min(4, player.level);
+        if (spawnTimer <= 0 && aliveNormals < cap && quest.stage < 2) {
+          spawnTimer = rand(2.8, 5.2);
           var a = rand(0, TAU), radius = rand(20, 46);
           var x = player.pos.x + Math.cos(a) * radius;
           var z = player.pos.z + Math.sin(a) * radius;
-          var pool = player.level < 2
-            ? ['wisp', 'goblin', 'goblin', 'goblin_archer']
-            : (player.level < 4
-              ? ['goblin', 'goblin', 'goblin_archer', 'skeleton', 'raider', 'goblin_shaman']
-              : ['goblin', 'goblin_archer', 'goblin_shaman', 'skeleton', 'raider', 'orc', 'golem']);
-          spawnEnemy(pick(pool), x, z);
-          burst(new THREE.Vector3(x, groundY(x, z) + 1, z), 0x9a7cff, 12, 3, 0.7, 0.08);
+          // Не спавним прямо внутри арены босса.
+          var nearArena = false;
+          for (var ba = 0; ba < BOSS_DEFS.length; ba++) {
+            if (Math.hypot(x - BOSS_DEFS[ba].x, z - BOSS_DEFS[ba].z) < (BOSS_DEFS[ba].arenaRadius || 18) + 6) { nearArena = true; break; }
+          }
+          if (!nearArena) {
+            spawnEnemy(pickEnemyType(x, z), x, z);
+            burst(new THREE.Vector3(x, groundY(x, z) + 1, z), 0x9a7cff, 12, 3, 0.7, 0.08);
+          }
         }
       }
 
@@ -2907,7 +3202,7 @@
         $('sAgi').textContent = player.agi;
         $('sInt').textContent = player.int;
         $('sPts').textContent = player.skillPoints;
-        $('coords').textContent = Math.round(player.pos.x) + ', ' + Math.round(player.pos.z);
+        $('coords').textContent = Math.round(player.pos.x) + ', ' + Math.round(player.pos.z) + ' · ' + biomeName(biomeAt(player.pos.x, player.pos.z));
 
         // Панель ближайшего босса
         var nearBoss = null, nearDist = Infinity;
@@ -2918,15 +3213,16 @@
           if (bd2 < nearDist) { nearDist = bd2; nearBoss = be; }
         }
         bossRef = nearBoss;
-        var showBoss = !!nearBoss && nearDist < 46 && quest.stage === 1 && nearBoss.bossIndex >= 0;
+        var showBoss = !!nearBoss && nearDist < 52 && (nearBoss.bossIndex >= 0 ? quest.stage === 1 : true);
         $('bossPanel').classList.toggle('hidden', !showBoss);
         if (showBoss) {
-          var bdef = BOSS_DEFS[nearBoss.bossIndex] || BOSS_DEFS[0];
-          $('bossName').textContent = nearBoss.name + (nearBoss.phase2 ? '  ·  ЯРОСТЬ' : '');
+          var bdef = (nearBoss.bossIndex >= 0 ? BOSS_DEFS[nearBoss.bossIndex] : null);
+          $('bossName').textContent = nearBoss.name + (nearBoss.phase2 ? '  ·  ФАЗА 2' : '  ·  ФАЗА 1');
           $('bossText').textContent = Math.max(0, Math.ceil(nearBoss.hp)) + ' / ' + Math.round(nearBoss.maxHp);
           $('bossFill').style.width = clamp(nearBoss.hp / nearBoss.maxHp * 100, 0, 100) + '%';
-          $('bossSub').textContent = bdef.sub;
+          $('bossSub').textContent = bdef ? bdef.sub : 'Подземный хранитель';
           $('bossName').style.color = nearBoss.phase2 ? '#ffb36c' : '#ffd7dd';
+          $('bossFill').style.filter = nearBoss.phase2 ? 'saturate(1.4) brightness(1.1)' : '';
         }
 
         var cds = [
@@ -3238,45 +3534,110 @@
       function updateMinimap(dt) {
         mmTick -= dt;
         if (mmTick > 0) return;
-        mmTick = 0.07;
-        var S = 320, c = S / 2, scale = 3.1;
+        mmTick = 0.08;
+        var S = 320, c = S / 2, scale = 2.7;
         mmCtx.clearRect(0, 0, S, S);
         mmCtx.save();
         mmCtx.beginPath();
         mmCtx.arc(c, c, c - 4, 0, TAU);
         mmCtx.clip();
-        var bg = mmCtx.createRadialGradient(c, c, 10, c, c, c);
-        bg.addColorStop(0, '#1b3340'); bg.addColorStop(1, '#0b1720');
-        mmCtx.fillStyle = bg; mmCtx.fillRect(0, 0, S, S);
-        // Тропинка и руины
-        mmCtx.strokeStyle = 'rgba(160,140,100,.22)'; mmCtx.lineWidth = 9;
-        mmCtx.beginPath(); mmCtx.moveTo(c, c + 30 * scale); mmCtx.lineTo(c, c - 30 * scale); mmCtx.stroke();
-        mmCtx.strokeStyle = 'rgba(160,120,255,.4)'; mmCtx.lineWidth = 2;
-        mmCtx.beginPath(); mmCtx.arc(c, c - 30 * scale, 11 * scale, 0, TAU); mmCtx.stroke();
-        function dot(wx, wz, color, r) {
-          var x = c + (wx - player.pos.x) * scale;
-          var y = c + (wz - player.pos.z) * scale;
-          if (x < -10 || x > S + 10 || y < -10 || y > S + 10) return;
-          mmCtx.fillStyle = color;
-          mmCtx.beginPath(); mmCtx.arc(x, y, r, 0, TAU); mmCtx.fill();
+
+        // Биомы фоном: выборка по сетке даёт читаемую карту местности.
+        var cell = 20;
+        for (var gy = -8; gy <= 8; gy++) {
+          for (var gx = -8; gx <= 8; gx++) {
+            var wx = player.pos.x + gx * (cell / scale);
+            var wz = player.pos.z + gy * (cell / scale);
+            var b = biomeAt(wx, wz);
+            mmCtx.fillStyle = b === 'ash' ? '#4a332b' : (b === 'forest' ? '#1f3f2a' : (b === 'frost' ? '#5f7f93' : '#2b4a33'));
+            mmCtx.fillRect(c + gx * cell - cell / 2, c + gy * cell - cell / 2, cell + 1, cell + 1);
+          }
         }
+        var bg = mmCtx.createRadialGradient(c, c, 20, c, c, c);
+        bg.addColorStop(0, 'rgba(20,35,45,0.05)');
+        bg.addColorStop(1, 'rgba(5,10,14,0.55)');
+        mmCtx.fillStyle = bg; mmCtx.fillRect(0, 0, S, S);
+
+        function w2m(wx, wz) { return { x: c + (wx - player.pos.x) * scale, y: c + (wz - player.pos.z) * scale }; }
+        function onMap(p) { return p.x > -12 && p.x < S + 12 && p.y > -12 && p.y < S + 12; }
+        function dot(wx, wz, color, r) {
+          var p = w2m(wx, wz);
+          if (!onMap(p)) return;
+          mmCtx.fillStyle = color;
+          mmCtx.beginPath(); mmCtx.arc(p.x, p.y, r, 0, TAU); mmCtx.fill();
+        }
+        function ring(wx, wz, radius, color, width) {
+          var p = w2m(wx, wz);
+          mmCtx.strokeStyle = color; mmCtx.lineWidth = width || 1.5;
+          mmCtx.beginPath(); mmCtx.arc(p.x, p.y, radius * scale, 0, TAU); mmCtx.stroke();
+        }
+
+        // Дорога к руинам.
+        mmCtx.strokeStyle = 'rgba(185,160,115,.22)'; mmCtx.lineWidth = 7;
+        mmCtx.beginPath();
+        var p0 = w2m(0, 16), p1 = w2m(0, -30);
+        mmCtx.moveTo(p0.x, p0.y); mmCtx.lineTo(p1.x, p1.y); mmCtx.stroke();
+
+        // Деревня.
+        var vp = w2m(VILLAGE.x, VILLAGE.z);
+        if (onMap(vp)) {
+          mmCtx.fillStyle = 'rgba(120,210,170,.18)';
+          mmCtx.beginPath(); mmCtx.arc(vp.x, vp.y, 10 * scale, 0, TAU); mmCtx.fill();
+          mmCtx.fillStyle = '#7ff0b8';
+          mmCtx.fillRect(vp.x - 4, vp.y - 4, 8, 8);
+        }
+
+        // Подземелье.
+        if (DUNGEONS[0]) {
+          var du = DUNGEONS[0];
+          dot(du.ex, du.ez, '#c08aff', 5);
+          var dp = w2m(du.ex, du.ez);
+          if (onMap(dp)) {
+            mmCtx.strokeStyle = '#c08aff'; mmCtx.lineWidth = 1.5;
+            mmCtx.beginPath(); mmCtx.arc(dp.x, dp.y, 7, 0, TAU); mmCtx.stroke();
+          }
+        }
+
+        // Арены боссов.
         var bossColors = ['#a56bff', '#ff8a3c', '#ff5b70'];
+        for (var bk2 = 0; bk2 < BOSS_DEFS.length; bk2++) {
+          var bd = BOSS_DEFS[bk2];
+          var bp = w2m(bd.x, bd.z);
+          if (!onMap(bp)) continue;
+          mmCtx.strokeStyle = bossColors[bk2] + '88';
+          mmCtx.lineWidth = 2;
+          mmCtx.beginPath(); mmCtx.arc(bp.x, bp.y, (bd.arenaRadius || 18) * scale, 0, TAU); mmCtx.stroke();
+          if (!bossDead[bk2]) dot(bd.x, bd.z, bossColors[bk2], 6);
+          else {
+            mmCtx.strokeStyle = 'rgba(160,160,160,.35)';
+            mmCtx.beginPath(); mmCtx.arc(bp.x, bp.y, 4, 0, TAU); mmCtx.stroke();
+          }
+        }
+
+        // Объекты.
+        for (var j = 0; j < interactables.length; j++) {
+          var it = interactables[j];
+          if (it.kind === 'chest' && !it.opened) dot(it.pos.x, it.pos.z, it.vipLoot ? '#ffd76c' : '#e7c37a', it.vipLoot ? 4.8 : 3.8);
+          if (it.kind === 'fire') dot(it.pos.x, it.pos.z, '#ff9a3c', 3.8);
+          if (it.kind === 'shop') dot(it.pos.x, it.pos.z, '#7fd0ff', 3.5);
+          if (it.kind === 'dungeonEnter') dot(it.pos.x, it.pos.z, '#c08aff', 4.2);
+        }
+
+        // Враги.
         for (var i = 0; i < enemies.length; i++) {
           var e = enemies[i];
           if (e.dead) continue;
-          var col = e.boss ? (e.bossIndex >= 0 && bossColors[e.bossIndex] ? bossColors[e.bossIndex] : '#a56bff') : '#ff7a6a';
-          dot(e.pos.x, e.pos.z, col, e.boss ? 8 : 3.5);
+          var col = e.boss ? (e.bossIndex >= 0 && bossColors[e.bossIndex] ? bossColors[e.bossIndex] : '#c08aff') : '#ff7a6a';
+          dot(e.pos.x, e.pos.z, col, e.boss ? 6.5 : 2.8);
         }
-        for (var j = 0; j < interactables.length; j++) {
-          var it = interactables[j];
-          if (it.kind === 'chest' && !it.opened) dot(it.pos.x, it.pos.z, '#e7c37a', 4);
-          if (it.kind === 'fire') dot(it.pos.x, it.pos.z, '#ff9a3c', 4);
+
+        // Другие игроки.
+        for (var rid in remotePlayers) {
+          var rp = remotePlayers[rid];
+          if (!rp || !rp.target) continue;
+          dot(rp.target.x, rp.target.z, '#6be4ff', 4.2);
         }
-        if (quest.stage === 1) {
-          for (var bk2 = 0; bk2 < BOSS_DEFS.length; bk2++) {
-            if (!bossDead[bk2]) dot(BOSS_DEFS[bk2].x, BOSS_DEFS[bk2].z, bossColors[bk2], 6);
-          }
-        }
+
         // Игрок
         mmCtx.save();
         mmCtx.translate(c, c);
@@ -3287,9 +3648,20 @@
         mmCtx.moveTo(0, -10); mmCtx.lineTo(7, 8); mmCtx.lineTo(0, 4); mmCtx.lineTo(-7, 8);
         mmCtx.closePath(); mmCtx.fill();
         mmCtx.restore();
+
+        // Север
+        var north = w2m(player.pos.x, player.pos.z - 42);
+        mmCtx.fillStyle = 'rgba(255,255,255,.45)';
+        mmCtx.font = '10px sans-serif';
+        mmCtx.fillText('N', north.x - 3, north.y + 3);
+
         mmCtx.restore();
         mmCtx.strokeStyle = 'rgba(231,195,122,.55)'; mmCtx.lineWidth = 2;
         mmCtx.beginPath(); mmCtx.arc(c, c, c - 3, 0, TAU); mmCtx.stroke();
+
+        var curBiome = biomeName(biomeAt(player.pos.x, player.pos.z));
+        var mmTitle = $('mmTitle');
+        if (mmTitle) mmTitle.textContent = 'Карта · ' + curBiome;
       }
 
       // ------------------------------------------------------------------
@@ -3432,7 +3804,7 @@
         player.quests = defaultQuests();
         player.aura = false;
         recalcStats(true);
-        player.gold = 0; player.potions = 3;
+        player.gold = 25; player.potions = 3;
         player.kills = 0; player.crits = 0; player.spells = 0; player.deaths = 0;
         player.pos.set(0, groundY(0, 12), 12);
         player.vel.set(0, 0, 0);
@@ -3458,7 +3830,8 @@
         cameraYaw = 0; cameraPitch = 0.36;
         for (var s = 0; s < 7; s++) {
           var a = rand(0, TAU), r = rand(16, 34);
-          spawnEnemy(pick(['wisp', 'goblin', 'goblin', 'goblin_archer', 'raider', 'skeleton']), Math.cos(a) * r, -8 + Math.sin(a) * r);
+          var sx = Math.cos(a) * r, sz = -8 + Math.sin(a) * r;
+          spawnEnemy(pickEnemyType(sx, sz), sx, sz);
         }
         updateQuestUI();
         updateHUD();
@@ -4143,7 +4516,8 @@
       recalcStats(false);
       for (var si = 0; si < 7; si++) {
         var sa = rand(0, TAU), sr = rand(18, 38);
-        spawnEnemy(pick(['wisp', 'goblin', 'goblin', 'goblin_archer', 'raider']), Math.cos(sa) * sr, -8 + Math.sin(sa) * sr);
+        var sx = Math.cos(sa) * sr, sz = -8 + Math.sin(sa) * sr;
+        spawnEnemy(pickEnemyType(sx, sz), sx, sz);
       }
       updateChunks(true);
       updateQuestUI();

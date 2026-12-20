@@ -383,7 +383,7 @@
     <div id="bossPanel" class="glass hidden">
       <div id="bossName">Древний страж</div>
       <div class="bar"><div class="fill boss" id="bossFill" style="width:100%"></div><div class="label" id="bossText">620 / 620</div></div>
-      <div id="bossSub">Ударная волна и ярость</div>
+      <div id="bossSub">Арена хранителя · 2 фазы</div>
     </div>
 
     <div id="statsMini" class="glass">
@@ -400,9 +400,12 @@
     </div>
 
     <div id="minimapWrap" class="glass">
-      <div class="mmTitle">Карта · Руины</div>
+      <div class="mmTitle" id="mmTitle">Карта</div>
       <canvas id="minimap" width="320" height="320"></canvas>
       <div id="coords">0, 0</div>
+      <div id="mmLegend" style="position:absolute;left:10px;bottom:10px;font-size:9px;color:#c9d8e6;line-height:1.5;text-shadow:0 1px 4px #000">
+        <span style="color:#ffd76c">●</span> ты <span style="color:#ff7a6a">●</span> враг <span style="color:#e7c37a">●</span> сундук
+      </div>
     </div>
 
     <div id="chatBox" class="glass hidden">
