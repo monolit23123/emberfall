@@ -151,6 +151,12 @@
           hp: 760, speed: 2.6, dmg: 22, xp: 320, gold: 220, color: 0xff5b70,
           ability: 'slam', sub: 'Фаза 1: ударная волна · Фаза 2: землетряс и ярость',
           arenaRadius: 22
+        },
+        {
+          kind: 'birdmom', name: 'Мать-птица', x: -150, z: -120,
+          hp: 680, speed: 3.1, dmg: 18, xp: 280, gold: 180, color: 0x9ad0ff,
+          ability: 'gust', sub: 'Фаза 1: воздушные рывки · Фаза 2: птенцы и шквал перьев',
+          arenaRadius: 20
         }
       ];
 
@@ -854,6 +860,57 @@
       }));
       fireflies.frustumCulled = false;
       scene.add(fireflies);
+
+      // Птицы
+      var birds = [];
+      function makeBird() {
+        var g = new THREE.Group();
+        var bodyMat = new THREE.MeshStandardMaterial({ color: 0x6d7f8f, roughness: 0.8, flatShading: true });
+        var wingMat = new THREE.MeshStandardMaterial({ color: 0x9fb3c7, roughness: 0.85, flatShading: true, side: THREE.DoubleSide });
+        var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.42, 3, 6), bodyMat);
+        body.rotation.z = Math.PI / 2;
+        g.add(body);
+        var head = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), bodyMat);
+        head.position.set(0.28, 0.05, 0); g.add(head);
+        var beak = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 6), new THREE.MeshStandardMaterial({ color: 0xf2b45a, roughness: 0.7 }));
+        beak.position.set(0.38, 0.04, 0); beak.rotation.z = -Math.PI / 2; g.add(beak);
+        var wingL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.55), wingMat);
+        wingL.position.set(-0.02, 0.02, 0.32); g.add(wingL);
+        var wingR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.55), wingMat);
+        wingR.position.set(-0.02, 0.02, -0.32); g.add(wingR);
+        g.userData.wingL = wingL; g.userData.wingR = wingR;
+        g.traverse(function (o) { o.castShadow = false; o.receiveShadow = false; });
+        scene.add(g);
+        return g;
+      }
+      function spawnBirds() {
+        for (var i = 0; i < birds.length; i++) scene.remove(birds[i].mesh);
+        birds.length = 0;
+        var count = 10;
+        for (var i = 0; i < count; i++) {
+          var m = makeBird();
+          var a = rand(0, TAU), r = rand(10, 60);
+          birds.push({ mesh: m, a: a, r: r, h: rand(10, 18), speed: rand(0.25, 0.55), phase: rand(0, TAU), cx: player.pos.x, cz: player.pos.z });
+          m.position.set(player.pos.x + Math.cos(a) * r, m.userData.h || 12, player.pos.z + Math.sin(a) * r);
+        }
+      }
+      function updateBirds(dt) {
+        if (!birds.length) return;
+        for (var i = 0; i < birds.length; i++) {
+          var b = birds[i];
+          b.a += b.speed * dt * 0.35;
+          b.cx = b.cx + (player.pos.x - b.cx) * Math.min(1, dt * 0.2);
+          b.cz = b.cz + (player.pos.z - b.cz) * Math.min(1, dt * 0.2);
+          var x = b.cx + Math.cos(b.a) * b.r;
+          var z = b.cz + Math.sin(b.a) * b.r;
+          var y = groundY(x, z) + b.h + Math.sin(time * 1.2 + b.phase) * 0.8;
+          b.mesh.position.set(x, y, z);
+          b.mesh.rotation.y = -b.a + Math.PI / 2;
+          var flap = Math.sin(time * 8 + b.phase) * 0.55;
+          b.mesh.userData.wingL.rotation.x = flap;
+          b.mesh.userData.wingR.rotation.x = -flap;
+        }
+      }
       var ffCenter = new THREE.Vector2(0, 0);
       function reseedFireflies() {
         ffCenter.set(player.pos.x, player.pos.z);
@@ -902,15 +959,20 @@
         fg.material.color.setHex(ratio < 0.3 ? 0xff3b4d : (ratio < 0.6 ? 0xffa744 : 0x74e08d));
       }
 
-      function makeHero() {
+      function makeHero(classId) {
+        classId = classId || (typeof player !== 'undefined' && player.classId) || selectedClass || 'warrior';
+        var isMage = classId === 'mage';
+        var isRogue = classId === 'rogue';
+        var isWanderer = classId === 'wanderer' || classId === 'archer';
+        var isWarrior = !isMage && !isRogue && !isWanderer;
         var g = new THREE.Group();
-        var steel = new THREE.MeshStandardMaterial({ color: 0x8ea4b2, metalness: 0.78, roughness: 0.28 });
-        var dark = new THREE.MeshStandardMaterial({ color: 0x2a3642, metalness: 0.25, roughness: 0.72 });
-        var cloth = new THREE.MeshStandardMaterial({ color: 0x3a6a8f, roughness: 0.92 });
-        var leather = new THREE.MeshStandardMaterial({ color: 0x6b4a34, roughness: 0.95 });
-        var gold = new THREE.MeshStandardMaterial({ color: 0xe0b86a, metalness: 0.85, roughness: 0.28 });
+        var steel = new THREE.MeshStandardMaterial({ color: isMage ? 0x8b8fa8 : (isRogue ? 0x5f6a73 : 0x8ea4b2), metalness: 0.72, roughness: 0.32 });
+        var dark = new THREE.MeshStandardMaterial({ color: isMage ? 0x2a2440 : (isRogue ? 0x1f2428 : 0x2a3642), metalness: 0.2, roughness: 0.78 });
+        var cloth = new THREE.MeshStandardMaterial({ color: isMage ? 0x5a3f9a : (isRogue ? 0x3a3f46 : (isWanderer ? 0x4f7a5a : 0x3a6a8f)), roughness: 0.92 });
+        var leather = new THREE.MeshStandardMaterial({ color: isRogue ? 0x3a2a22 : (isWanderer ? 0x7a5a3a : 0x6b4a34), roughness: 0.95 });
+        var gold = new THREE.MeshStandardMaterial({ color: isMage ? 0xc9a8ff : (isRogue ? 0x9aa3ad : 0xe0b86a), metalness: 0.85, roughness: 0.28 });
         var skin = new THREE.MeshStandardMaterial({ color: 0xe2c19f, roughness: 0.75 });
-        var glow = new THREE.MeshStandardMaterial({ color: 0x9ff6ff, emissive: 0x35c9ea, emissiveIntensity: 2.1, roughness: 0.2 });
+        var glow = new THREE.MeshStandardMaterial({ color: isMage ? 0xcfa8ff : (isRogue ? 0x9ff0b0 : (isWanderer ? 0xffe08a : 0x9ff6ff)), emissive: isMage ? 0x7a43d8 : (isRogue ? 0x3fb86a : (isWanderer ? 0xd8a43a : 0x35c9ea)), emissiveIntensity: 2.1, roughness: 0.2 });
 
         // Торс и броня
         var hips = mesh(new THREE.CylinderGeometry(0.30, 0.36, 0.28, 10), dark); hips.position.y = 1.05; g.add(hips);
@@ -985,34 +1047,71 @@
           knee.position.y = -0.46; knee.scale.y = 0.7; leg.add(knee);
         }
 
-        // Меч в правой руке
+        // Оружие зависит от класса
         var sword = new THREE.Group();
-        var blade = mesh(new THREE.BoxGeometry(0.09, 1.15, 0.045), new THREE.MeshStandardMaterial({
-          color: 0xd7e8ef, metalness: 0.9, roughness: 0.18, emissive: 0x123844, emissiveIntensity: 0.5
-        }));
-        blade.position.y = -0.65; sword.add(blade);
-        var tip = mesh(new THREE.ConeGeometry(0.075, 0.22, 4), blade.material);
-        tip.position.y = -1.33; tip.rotation.z = Math.PI; sword.add(tip);
-        var fuller = mesh(new THREE.BoxGeometry(0.022, 0.82, 0.012), glow);
-        fuller.position.set(0, -0.62, 0.028); sword.add(fuller);
-        var guard = mesh(new THREE.BoxGeometry(0.42, 0.07, 0.1), gold); guard.position.y = -0.1; sword.add(guard);
-        var grip = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 6), dark); grip.position.y = 0.07; sword.add(grip);
-        var pommel = mesh(new THREE.OctahedronGeometry(0.07, 0), glow); pommel.position.y = 0.25; sword.add(pommel);
-        sword.position.y = -0.92;
+        if (isRogue) {
+          // Кинжал
+          var blade = mesh(new THREE.BoxGeometry(0.07, 0.72, 0.035), new THREE.MeshStandardMaterial({ color: 0xd7e2ea, metalness: 0.9, roughness: 0.2, emissive: 0x223344, emissiveIntensity: 0.4 }));
+          blade.position.y = -0.42; sword.add(blade);
+          var tip = mesh(new THREE.ConeGeometry(0.055, 0.16, 4), blade.material); tip.position.y = -0.86; tip.rotation.z = Math.PI; sword.add(tip);
+          var guard = mesh(new THREE.BoxGeometry(0.24, 0.05, 0.08), gold); guard.position.y = -0.05; sword.add(guard);
+          var grip = mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.24, 6), dark); grip.position.y = 0.08; sword.add(grip);
+        } else {
+          // Меч (воин/по умолчанию)
+          var blade = mesh(new THREE.BoxGeometry(0.09, 1.15, 0.045), new THREE.MeshStandardMaterial({
+            color: 0xd7e8ef, metalness: 0.9, roughness: 0.18, emissive: 0x123844, emissiveIntensity: 0.5
+          }));
+          blade.position.y = -0.65; sword.add(blade);
+          var tip = mesh(new THREE.ConeGeometry(0.075, 0.22, 4), blade.material);
+          tip.position.y = -1.33; tip.rotation.z = Math.PI; sword.add(tip);
+          var fuller = mesh(new THREE.BoxGeometry(0.022, 0.82, 0.012), glow);
+          fuller.position.set(0, -0.62, 0.028); sword.add(fuller);
+          var guard = mesh(new THREE.BoxGeometry(0.42, 0.07, 0.1), gold); guard.position.y = -0.1; sword.add(guard);
+          var grip = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 6), dark); grip.position.y = 0.07; sword.add(grip);
+          var pommel = mesh(new THREE.OctahedronGeometry(0.07, 0), glow); pommel.position.y = 0.25; sword.add(pommel);
+        }
+        sword.position.y = isRogue ? -0.82 : -0.92;
         sword.rotation.x = -0.35;
         armR.add(sword);
 
-        // Посох на спине
+        // Посох/лук на спине (в зависимости от класса)
         var staff = new THREE.Group();
-        var rod = mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.9, 6), barkMat); staff.add(rod);
-        var orb = mesh(new THREE.OctahedronGeometry(0.15, 0), glow); orb.position.y = 1.05; staff.add(orb);
-        for (var wr = 0; wr < 3; wr++) {
-          var wrap = mesh(new THREE.TorusGeometry(0.052, 0.012, 5, 12), gold);
-          wrap.position.y = 0.7 + wr * 0.12; wrap.rotation.x = Math.PI / 2; staff.add(wrap);
+        if (isWanderer) {
+          // Лук
+          var bowArc = mesh(new THREE.TorusGeometry(0.62, 0.04, 8, 20, Math.PI), new THREE.MeshStandardMaterial({ color: 0x8a5a35, roughness: 0.9 }));
+          bowArc.rotation.z = Math.PI / 2; staff.add(bowArc);
+          var bowString = mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.18, 6), new THREE.MeshStandardMaterial({ color: 0xded6c8, roughness: 0.8 }));
+          bowString.position.x = -0.02; staff.add(bowString);
+          var quiver = mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.8, 8), leather);
+          quiver.position.set(0.22, 0.1, 0.08); quiver.rotation.z = 0.2; staff.add(quiver);
+        } else {
+          // Посох
+          var rod = mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.9, 6), barkMat); staff.add(rod);
+          var orb = mesh(new THREE.OctahedronGeometry(isMage ? 0.18 : 0.14, 0), glow); orb.position.y = 1.05; staff.add(orb);
+          for (var wr = 0; wr < 3; wr++) {
+            var wrap = mesh(new THREE.TorusGeometry(0.052, 0.012, 5, 12), gold);
+            wrap.position.y = 0.7 + wr * 0.12; wrap.rotation.x = Math.PI / 2; staff.add(wrap);
+          }
         }
         staff.position.set(0, 1.4, -0.42);
         staff.rotation.z = 0.5;
         g.add(staff);
+
+        // Классовые детали
+        if (isMage) {
+          var hood = mesh(new THREE.ConeGeometry(0.34, 0.55, 10), cloth); hood.position.set(0, 2.28, -0.05); g.add(hood);
+          var robe = mesh(new THREE.ConeGeometry(0.72, 1.0, 10, 1, true), cloth); robe.position.set(0, 0.72, -0.05); robe.rotation.x = -0.04; g.add(robe);
+        } else if (isRogue) {
+          var hood2 = mesh(new THREE.SphereGeometry(0.28, 12, 10, 0, TAU, 0, Math.PI * 0.7), dark); hood2.position.set(0, 2.15, -0.02); g.add(hood2);
+          var mask = mesh(new THREE.BoxGeometry(0.34, 0.12, 0.16), dark); mask.position.set(0, 2.02, 0.14); g.add(mask);
+        } else if (isWanderer) {
+          var scarf = mesh(new THREE.TorusGeometry(0.2, 0.06, 8, 16), new THREE.MeshStandardMaterial({ color: 0xc98b5a, roughness: 0.95 }));
+          scarf.position.set(0, 1.86, 0.02); scarf.rotation.x = Math.PI / 2; g.add(scarf);
+          var backpack = mesh(new THREE.BoxGeometry(0.34, 0.42, 0.22), leather); backpack.position.set(0, 1.35, -0.36); g.add(backpack);
+        } else {
+          // Воин: heavier pauldrons
+          var chestPlate = mesh(new THREE.BoxGeometry(0.82, 0.28, 0.46), steel); chestPlate.position.set(0, 1.72, 0.02); g.add(chestPlate);
+        }
 
         return { group: g, parts: { armL: armL, armR: armR, legL: legL, legR: legR, cloak: cloak, sword: sword, emblem: emblem } };
       }
@@ -1273,7 +1372,7 @@
             flame.position.set((fl - 1) * 0.5, 3.0, -0.9);
             g.add(flame); parts.flames.push(flame);
           }
-        } else {
+        } else if (kind === 'warden') {
           var darkM = new THREE.MeshStandardMaterial({ color: 0x24222e, metalness: 0.68, roughness: 0.4 });
           var trim = new THREE.MeshStandardMaterial({ color: 0x6a3040, metalness: 0.75, roughness: 0.32 });
           glowMat = new THREE.MeshStandardMaterial({ color: 0xff6b7d, emissive: 0xc21c3c, emissiveIntensity: 3, roughness: 0.2 });
@@ -1317,6 +1416,41 @@
             var shard = mesh(new THREE.OctahedronGeometry(0.17, 0), glowMat);
             g.add(shard); parts.shards.push(shard);
           }
+        } else if (kind === 'birdmom') {
+          var featherMat = new THREE.MeshStandardMaterial({ color: 0x8ea7bf, roughness: 0.85, flatShading: true });
+          var belly = new THREE.MeshStandardMaterial({ color: 0xdbe8f2, roughness: 0.9, flatShading: true });
+          var dark = new THREE.MeshStandardMaterial({ color: 0x4f6072, roughness: 0.9, flatShading: true });
+          glowMat = new THREE.MeshStandardMaterial({ color: 0xbfe9ff, emissive: 0x5cc8ff, emissiveIntensity: 2.2, roughness: 0.25 });
+          core = mesh(new THREE.SphereGeometry(1.05, 14, 12), featherMat); core.position.y = 2.6; core.scale.set(1.15, 0.95, 1.35); g.add(core);
+          var chest = mesh(new THREE.SphereGeometry(0.72, 12, 10), belly); chest.position.set(0, 2.2, 0.75); chest.scale.set(1,0.9,0.8); g.add(chest);
+          var head = mesh(new THREE.SphereGeometry(0.52, 12, 10), featherMat); head.position.set(0, 3.55, 0.7); g.add(head);
+          var beak = mesh(new THREE.ConeGeometry(0.16, 0.55, 6), new THREE.MeshStandardMaterial({ color: 0xf2b45a, roughness: 0.7 })); beak.position.set(0,3.42,1.22); beak.rotation.x = Math.PI/2; g.add(beak);
+          for (var be = -1; be <= 1; be += 2) {
+            var eye = mesh(new THREE.SphereGeometry(0.07, 8, 8), glowMat); eye.position.set(be*0.16, 3.66, 1.05); g.add(eye);
+            var crest = mesh(new THREE.ConeGeometry(0.08, 0.45, 5), dark); crest.position.set(be*0.12, 4.05, 0.45); crest.rotation.z = be*0.35; g.add(crest);
+          }
+          var tail = mesh(new THREE.ConeGeometry(0.5, 1.4, 8), dark); tail.position.set(0,2.35,-1.2); tail.rotation.x = Math.PI/1.7; g.add(tail);
+          for (var ws = -1; ws <= 1; ws += 2) {
+            var wing = new THREE.Group();
+            for (var wf = 0; wf < 6; wf++) {
+              var f = mesh(new THREE.BoxGeometry(0.55 + wf*0.08, 0.06, 0.28), wf%2?featherMat:dark);
+              f.position.set(ws*(0.45 + wf*0.28), 2.85 - wf*0.08, -0.1 - wf*0.08);
+              f.rotation.z = ws*(0.25 + wf*0.08);
+              wing.add(f);
+            }
+            g.add(wing);
+            parts.blades.push(wing); // reuse for animation
+          }
+          for (var cl = -1; cl <= 1; cl += 2) {
+            var leg = mesh(new THREE.CylinderGeometry(0.07,0.06,0.8,6), new THREE.MeshStandardMaterial({color:0xd39a58,roughness:0.8}));
+            leg.position.set(cl*0.28, 1.2, 0.35); g.add(leg);
+            for (var toe= -1; toe<=1; toe++) {
+              var tmesh = mesh(new THREE.BoxGeometry(0.06,0.04,0.32), leg.material);
+              tmesh.position.set(cl*0.28 + toe*0.06, 0.78, 0.62); g.add(tmesh);
+            }
+          }
+          var nestRing = mesh(new THREE.TorusGeometry(1.6,0.12,8,28), new THREE.MeshStandardMaterial({color:0x7a5a3c, roughness:1}));
+          nestRing.rotation.x = Math.PI/2; nestRing.position.y = 0.25; g.add(nestRing); parts.ring = nestRing;
         }
         var bar = makeHealthBar(3.4);
         bar.position.y = 5.15;
@@ -1421,6 +1555,37 @@
       vipPet.add(petLight);
       vipPet.visible = false;
       scene.add(vipPet);
+
+      function syncHeroWeaponVisual() {
+        if (!heroVis || !heroVis.parts) return;
+        var w = (gear && gear.weapon) || 'sword';
+        if (heroVis.parts.sword) heroVis.parts.sword.visible = (w === 'sword' || w === 'greatsword');
+        // staff group is used as back weapon (staff or bow visual depending on class model)
+        if (heroVis.parts.staff) heroVis.parts.staff.visible = (w === 'staff' || w === 'bow');
+      }
+
+      function rebuildHeroModel() {
+        var old = heroVis && heroVis.group;
+        var pos = old ? old.position.clone() : player.pos.clone();
+        var rotY = old ? old.rotation.y : player.yaw;
+        if (old) {
+          // keep vip attachments from being disposed with old group
+          if (vipWings.parent) vipWings.parent.remove(vipWings);
+          if (vipCrown.parent) vipCrown.parent.remove(vipCrown);
+          if (vipBladeGlow.parent) vipBladeGlow.parent.remove(vipBladeGlow);
+          scene.remove(old);
+          disposeGeometries(old);
+        }
+        heroVis = makeHero(player.classId || selectedClass || 'warrior');
+        heroGroup = heroVis.group;
+        heroGroup.position.copy(pos);
+        heroGroup.rotation.y = rotY;
+        scene.add(heroGroup);
+        heroGroup.add(vipWings);
+        heroGroup.add(vipCrown);
+        if (heroVis.parts && heroVis.parts.sword) heroVis.parts.sword.add(vipBladeGlow);
+        syncHeroWeaponVisual();
+      }
 
       // ------------------------------------------------------------------
       // Другие игроки (WebSocket)
@@ -1720,10 +1885,11 @@
       function currentWeapon() { return WEAPONS[gear.weapon] || WEAPONS.sword; }
 
       var CLASSES = {
-        warrior: { name: 'Воин', desc: 'Больше здоровья и защиты, силён в ближнем бою.', hp: 120, mp: 40, stamina: 110, str: 14, agi: 8, int: 6, weapon: 'sword', armor: 'leather' },
-        mage:    { name: 'Маг', desc: 'Много маны и мощная магия, но меньше здоровья.', hp: 85, mp: 110, stamina: 90, str: 6, agi: 8, int: 16, weapon: 'staff', armor: 'cloak' },
-        archer:  { name: 'Лучник', desc: 'Ловкий дальний бой, высокий крит и выносливость.', hp: 95, mp: 60, stamina: 120, str: 8, agi: 14, int: 8, weapon: 'bow', armor: 'leather' },
-        rogue:   { name: 'Разбойник', desc: 'Быстрый и смертоносный, сильные рывки и криты.', hp: 100, mp: 50, stamina: 130, str: 10, agi: 14, int: 6, weapon: 'sword', armor: 'cloak' }
+        warrior:  { name: 'Воин', desc: 'Больше здоровья и защиты, силён в ближнем бою.', hp: 120, mp: 40, stamina: 110, str: 14, agi: 8, int: 6, weapon: 'sword', armor: 'leather' },
+        mage:     { name: 'Маг', desc: 'Много маны и мощная магия, но меньше здоровья.', hp: 85, mp: 110, stamina: 90, str: 6, agi: 8, int: 16, weapon: 'staff', armor: 'cloak' },
+        wanderer: { name: 'Странник', desc: 'Сбалансированный путник: ловкость, выживание и универсальность.', hp: 100, mp: 70, stamina: 115, str: 10, agi: 12, int: 10, weapon: 'bow', armor: 'leather' },
+        rogue:    { name: 'Разбойник', desc: 'Быстрый и смертоносный, сильные рывки и криты.', hp: 100, mp: 50, stamina: 130, str: 10, agi: 14, int: 6, weapon: 'sword', armor: 'cloak' },
+        archer:   { name: 'Лучник', desc: 'Ловкий дальний бой, высокий крит и выносливость.', hp: 95, mp: 60, stamina: 120, str: 8, agi: 14, int: 8, weapon: 'bow', armor: 'leather' }
       };
       var selectedClass = 'warrior';
       function getClassDef(id) { return CLASSES[id] || CLASSES.warrior; }
@@ -1775,9 +1941,9 @@
       var quest = {
         main: 0, mainProg: 0,
         // legacy fields kept for compatibility
-        stage: 0, guardKills: 0, goal: 10, bossKills: 0, bossGoal: BOSS_DEFS.length
+        stage: 0, guardKills: 0, goal: 10, bossKills: 0, bossGoal: 3
       };
-      var bossDead = [false, false, false];
+      var bossDead = [false, false, false, false];
       var enemies = [];
       var corpses = [];
       var projectiles = [];
@@ -1792,9 +1958,14 @@
       var dungeonAutoCd = 0;
       var voiceEnabled = false, localVoiceStream = null, voicePeers = {};
 
-      var chestPositions = [[-9, 2], [16, -16], [-20, -12], [7, -45], [-6, -44]];
+      var chestPositions = [
+        [-9, 2], [16, -16], [-20, -12], [7, -45], [-6, -44],
+        [58, -10], [84, 36], [102, -12], [-52, 30], [-88, -18],
+        [-120, -70], [40, 92], [140, -95], [-35, -120], [120, 130],
+        [-150, 40]
+      ];
       // Часть сундуков содержит VIP-награды (одноразово, сохраняется по opened-флагу).
-      var chestVipLoot = [null, 'vipCrown', null, 'vipWings', 'vipPet'];
+      var chestVipLoot = [null, 'vipCrown', null, 'vipWings', 'vipPet', null, null, 'vipAura', null, null, null, 'vipBlade', null, null, null, null];
       for (var ci = 0; ci < chestPositions.length; ci++) {
         var chx = chestPositions[ci][0], chz = chestPositions[ci][1];
         var chest = new THREE.Group();
@@ -3383,7 +3554,7 @@
                   if (dist < 6.5) damagePlayer(e.dmg * 0.55, e.pos);
                   shake = Math.max(shake, 0.5);
                 }
-              } else {
+              } else if (e.bossKind === 'warden') {
                 // Страж: ударная волна. В фазе 2 шире и сильнее.
                 var slamR = e.phase2 ? 8.5 : 6.0;
                 ringEffect(e.pos, e.color, slamR * 0.9);
@@ -3391,7 +3562,7 @@
                 if (dist < slamR) damagePlayer(e.dmg * (e.phase2 ? 0.9 : 0.7), e.pos);
                 shake = Math.max(shake, e.phase2 ? 1.0 : 0.6);
                 if (e.phase2) {
-                  // Землетряс: 6 осколков по кругу.
+                  // Землетряс: 6 осколков во все стороны.
                   for (var sk = 0; sk < 6; sk++) {
                     var sa = (sk / 6) * TAU;
                     spawnHostileProjectile(
@@ -3401,6 +3572,30 @@
                       0xff8a96
                     );
                   }
+                }
+              } else if (e.bossKind === 'birdmom') {
+                // Мать-птица: шквал перьев и рывок. В фазе 2 призывает птенцов.
+                var aimB = new THREE.Vector3().subVectors(player.pos, e.pos).setY(0).normalize();
+                burst(new THREE.Vector3(e.pos.x, e.pos.y + 2.2, e.pos.z), 0xbfe9ff, 18, 5, 0.7, 0.1);
+                ringEffect(e.pos, 0x9ad0ff, e.phase2 ? 5.5 : 4.0);
+                var baseB = Math.atan2(aimB.x, aimB.z);
+                var shots = e.phase2 ? 7 : 4;
+                for (var bf = 0; bf < shots; bf++) {
+                  var ba = baseB + (bf - (shots - 1) / 2) * 0.22;
+                  spawnHostileProjectile(new THREE.Vector3(e.pos.x, e.pos.y + 2.4, e.pos.z), new THREE.Vector3(Math.sin(ba), 0, Math.cos(ba)), e.dmg * 0.45, 0xbfe9ff);
+                }
+                e.pos.x += aimB.x * 2.5;
+                e.pos.z += aimB.z * 2.5;
+                e.pos.y = groundY(e.pos.x, e.pos.z);
+                if (dist < 4.5) damagePlayer(e.dmg * 0.5, e.pos);
+                shake = Math.max(shake, 0.4);
+                if (e.phase2 && !e.summoned) {
+                  e.summoned = true;
+                  for (var sn = 0; sn < 3; sn++) {
+                    var sa2 = rand(0, TAU), sr2 = rand(3, 6);
+                    spawnEnemy('wisp', e.pos.x + Math.cos(sa2) * sr2, e.pos.z + Math.sin(sa2) * sr2);
+                  }
+                  toast('Мать-птица зовёт птенцов!', 'purple');
                 }
               }
             }
@@ -3559,6 +3754,19 @@
         var aliveNormals = 0;
         for (var i = 0; i < enemies.length; i++) if (!enemies[i].dead && !enemies[i].boss) aliveNormals++;
         var cap = (quality === 0 ? 7 : (quality === 2 ? 15 : 11)) + Math.min(4, Math.floor(player.level / 2));
+        // Мать-птица (доп. босс) появляется когда игрок рядом с ареной.
+        if (state === 'playing' && !activeDungeon) {
+          var birdDef = null;
+          for (var bi2=0; bi2<BOSS_DEFS.length; bi2++) if (BOSS_DEFS[bi2].kind === 'birdmom') birdDef = BOSS_DEFS[bi2];
+          if (birdDef && !bossDead[BOSS_DEFS.indexOf(birdDef)]) {
+            var birdAlive = false;
+            for (var be2=0; be2<enemies.length; be2++) if (enemies[be2].bossKind === 'birdmom' && !enemies[be2].dead) { birdAlive = true; break; }
+            if (!birdAlive && Math.hypot(player.pos.x - birdDef.x, player.pos.z - birdDef.z) < (birdDef.arenaRadius || 20) + 18) {
+              spawnBoss('birdmom', false);
+            }
+          }
+        }
+
         if (spawnTimer <= 0 && aliveNormals < cap && state === 'playing' && !activeDungeon) {
           var missing = cap - aliveNormals;
           spawnTimer = missing > 5 ? rand(1.2, 2.2) : rand(2.0, 3.8);
@@ -3625,6 +3833,7 @@
       function updateAmbient(dt) {
         wind.value = time;
         updateVillagers(dt);
+        updateBirds(dt);
         for (var po = 0; po < portals.length; po++) {
           var pr = portals[po];
           pr.field.material.opacity = 0.24 + Math.sin(time * 2.3 + pr.phase) * 0.09;
@@ -3908,6 +4117,37 @@
         $('iArmorDef').textContent = (ARMORS[gear.armor] || {}).def || 0;
       }
 
+
+      // Общий рынок: ассортимент меняется каждые 5 минут.
+      var MARKET_POOL = [
+        { id:'m_potion3', icon:'🧪', name:'Набор зелий', desc:'3 зелья здоровья.', price:65, kind:'marketPotion', amount:3 },
+        { id:'m_potion5', icon:'🧺', name:'Большой набор зелий', desc:'5 зелий здоровья.', price:100, kind:'marketPotion', amount:5 },
+        { id:'m_elixir', icon:'⚗', name:'Эликсир силы', desc:'Временный бафф: урон и реген.', price:85, kind:'marketElixir' },
+        { id:'m_gold', icon:'💰', name:'Кошель странника', desc:'Немного золота из общих запасов.', price:0, kind:'marketGold', amount:90 },
+        { id:'m_xp', icon:'✦', name:'Свиток опыта', desc:'Даёт немного опыта.', price:120, kind:'marketXp', amount:120 },
+        { id:'m_repair', icon:'🛡', name:'Полевой набор', desc:'Полностью восстанавливает HP/MP/выносливость.', price:70, kind:'marketRefill' },
+        { id:'m_sharpen', icon:'🗡', name:'Точильный камень', desc:'Следующая атака сильнее (+бафф урона).', price:95, kind:'marketBuff', buff:'dmg' },
+        { id:'m_map', icon:'🧭', name:'Карта путника', desc:'Подсказка о целях и ближайшей арене.', price:40, kind:'marketMap' }
+      ];
+      function marketSlot(){ return Math.floor(Date.now() / (5*60*1000)); }
+      function marketTimeLeft(){
+        var ms = (5*60*1000) - (Date.now() % (5*60*1000));
+        var m = Math.floor(ms/60000), sec = Math.floor((ms%60000)/1000);
+        return m + ':' + String(sec).padStart(2,'0');
+      }
+      function getMarketStock(){
+        var slot = marketSlot();
+        var picks = [];
+        var used = {};
+        for (var i=0;i<MARKET_POOL.length && picks.length<4;i++){
+          var idx = (slot*3 + i*2) % MARKET_POOL.length;
+          var tries=0;
+          while(used[idx] && tries < MARKET_POOL.length){ idx=(idx+1)%MARKET_POOL.length; tries++; }
+          used[idx]=true;
+          picks.push(MARKET_POOL[idx]);
+        }
+        return picks;
+      }
       function renderSpendCards(items, grid) {
         if (!grid) return;
         var html = '';
@@ -3948,23 +4188,45 @@
         var spendGrid = $('shopSpend');
         if (!gearGrid || !spendGrid) return;
         var vipGrid = $('shopVip');
+        var marketGrid = $('shopMarket');
         var tabs = document.querySelectorAll('[data-shoptab]');
         for (var t = 0; t < tabs.length; t++) {
           tabs[t].classList.toggle('selected', tabs[t].getAttribute('data-shoptab') === shopTab);
         }
         gearGrid.classList.toggle('hidden', shopTab !== 'gear');
         spendGrid.classList.toggle('hidden', shopTab !== 'spend');
+        if (marketGrid) marketGrid.classList.toggle('hidden', shopTab !== 'market');
         if (vipGrid) vipGrid.classList.toggle('hidden', shopTab !== 'vip');
         $('shopHeadText').textContent = shopTab === 'gear'
           ? 'Оружие и броня · экипируется сразу после покупки'
-          : (shopTab === 'vip' ? '♛ VIP-магазин · редкие награды за золото' : 'Зелья, постоянные улучшения и разовые услуги');
+          : (shopTab === 'vip' ? '♛ VIP-магазин · редкие награды за золото'
+          : (shopTab === 'market' ? '🛒 Общий рынок · товары меняются каждые 5 минут (обновление через ' + marketTimeLeft() + ')'
+          : 'Зелья, постоянные улучшения и разовые услуги'));
         $('shopHint').textContent = shopTab === 'gear'
           ? 'Меч — ближний бой, посох — заряд без маны, лук — стрельба на расстоянии.'
           : (shopTab === 'vip'
-            ? 'VIP-награды покупаются навсегда и сохраняются в облаке. Крылья и корона видны другим игрокам.'
-            : 'Улучшения покупаются навсегда. «Сундук удачи» может вернуть больше, чем стоит.');
+            ? 'VIP-награды покупаются один раз и сохраняются. Можно включать/выключать косметику.'
+            : (shopTab === 'market'
+              ? 'Общий рынок общий для всех: ассортимент обновляется по таймеру. Успей купить нужное.'
+              : 'Улучшения покупаются навсегда. Часть требует уровень, не трать зря.'));
 
-        if (shopTab === 'gear') {
+        if (shopTab === 'market') {
+          var mstock = getMarketStock();
+          var mhtml = '';
+          for (var mi = 0; mi < mstock.length; mi++) {
+            var ms = mstock[mi];
+            var mprice = ms.price;
+            var canBuy = player.gold >= mprice;
+            var label = mprice > 0 ? ('Купить ' + mprice) : 'Забрать';
+            mhtml += '<div class="shopCard">' +
+              '<div class="top"><span class="ico">' + ms.icon + '</span><b>' + ms.name + '</b></div>' +
+              '<small>' + ms.desc + '</small>' +
+              '<div class="buy"><span class="price">' + (mprice > 0 ? (mprice + ' зол.') : 'Бесплатно') + '</span>' +
+              '<button class="btn small" data-market="' + ms.id + '" ' + (canBuy ? '' : 'disabled') + '>' + label + '</button></div>' +
+              '</div>';
+          }
+          if (marketGrid) marketGrid.innerHTML = mhtml;
+        } else         if (shopTab === 'gear') {
           var html = '';
           for (var i = 0; i < SHOP_ITEMS.length; i++) {
             var it = SHOP_ITEMS[i];
@@ -4008,6 +4270,7 @@
           sound.open();
         }
         if (item.kind === 'weapon') gear.weapon = id; else gear.armor = id;
+        syncHeroWeaponVisual();
         toast('Экипировано: ' + item.name, 'cyan');
         updateShopPanel();
         updateInvPanel();
@@ -4084,6 +4347,40 @@
           return 'Пара монет: +12 золота';
         }
         return null;
+      }
+
+      function buyMarket(id){
+        var stock = getMarketStock();
+        var item = null;
+        for (var i=0;i<stock.length;i++) if (stock[i].id === id) { item = stock[i]; break; }
+        if (!item) { toast('Товар уже обновился.', 'red'); updateShopPanel(); return; }
+        if ((player.gold||0) < (item.price||0)) { toast('Не хватает золота.', 'red'); return; }
+        player.gold -= (item.price||0);
+        if (item.kind === 'marketPotion') {
+          player.potions = (player.potions||0) + (item.amount||1);
+          toast('+' + (item.amount||1) + ' зелий', 'gold');
+        } else if (item.kind === 'marketElixir') {
+          player.buffs.push({ id:'elixir', name:'Эликсир силы', icon:'⚗', left: 45, color:'#ffbe6b', power:1.18 });
+          player.hp = Math.min(player.maxHp, player.hp + 25);
+          toast('Эликсир активирован!', 'gold');
+        } else if (item.kind === 'marketGold') {
+          player.gold += (item.amount||0);
+          toast('+' + (item.amount||0) + ' золота', 'gold');
+        } else if (item.kind === 'marketXp') {
+          gainXp(item.amount||50);
+          toast('Получен опыт: +' + (item.amount||50), 'cyan');
+        } else if (item.kind === 'marketRefill') {
+          player.hp = player.maxHp; player.mp = player.maxMp; player.stamina = player.maxStamina;
+          toast('Снаряжение и силы восстановлены.', 'green');
+        } else if (item.kind === 'marketBuff') {
+          player.buffs.push({ id:'sharpen', name:'Заточка', icon:'🗡', left: 60, color:'#ffd36a', power:1.1 });
+          toast('Оружие заточено (бафф урона).', 'gold');
+        } else if (item.kind === 'marketMap') {
+          player.mapHintUntil = Date.now() + 120000;
+          toast('Карта путника активна на 2 минуты.', 'cyan');
+        }
+        sound.buy && sound.buy();
+        updateShopPanel(); updateInvPanel(); updateHUD(); saveGame(true);
       }
 
       function buySpend(id) {
@@ -4245,7 +4542,7 @@
         }
 
         // Арены боссов.
-        var bossColors = ['#a56bff', '#ff8a3c', '#ff5b70'];
+        var bossColors = ['#a56bff', '#ff8a3c', '#ff5b70', '#9ad0ff'];
         for (var bk2 = 0; bk2 < BOSS_DEFS.length; bk2++) {
           var bd = BOSS_DEFS[bk2];
           var bp = w2m(bd.x, bd.z);
@@ -4469,6 +4766,7 @@
               chests[i].lid.rotation.x = chests[i].opened ? -1.9 : 0;
             }
           }
+          rebuildHeroModel();
           updateHUD();
           updateQuestUI();
           return true;
@@ -4526,6 +4824,7 @@
           var sx = Math.cos(a) * r, sz = -8 + Math.sin(a) * r;
           spawnEnemy(pickEnemyType(sx, sz), sx, sz);
         }
+        rebuildHeroModel();
         updateQuestUI();
         updateHUD();
       }
@@ -5303,7 +5602,7 @@
       document.querySelectorAll('[data-shoptab]').forEach(function (b) {
         b.addEventListener('click', function () {
           var tab = b.getAttribute('data-shoptab');
-          shopTab = (tab === 'spend' || tab === 'vip') ? tab : 'gear';
+          shopTab = (tab === 'spend' || tab === 'vip' || tab === 'market') ? tab : 'gear';
           updateShopPanel();
         });
       });
@@ -5396,6 +5695,7 @@
           uiTick = quality === 0 ? 0.12 : 0.08;
           if (state !== 'start') {
             updateHUD();
+            if (panelOpen === 'shopPanel' && shopTab === 'market') updateShopPanel();
           }
         }
         if (state !== 'start') updateMinimap(dt);
@@ -5414,6 +5714,7 @@
         spawnEnemy(pickEnemyType(sx, sz), sx, sz);
       }
       updateChunks(true);
+      spawnBirds();
       updateQuestUI();
       updateHUD();
       setAuthTab('login');

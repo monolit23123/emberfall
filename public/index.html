@@ -557,7 +557,7 @@
           <div id="classRow" style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn small selected" data-class="warrior">⚔ Воин</button>
             <button class="btn small" data-class="mage">✦ Маг</button>
-            <button class="btn small" data-class="archer">➶ Лучник</button>
+            <button class="btn small" data-class="wanderer">🧭 Странник</button>
             <button class="btn small" data-class="rogue">🗡 Разбойник</button>
           </div>
           <div id="classDesc" style="margin-top:8px;font-size:12px;color:#a9c3d8;line-height:1.6">Воин: больше здоровья и защиты, силён в ближнем бою.</div>
@@ -718,14 +718,16 @@
     <h3>Лавка странствующего торговца</h3>
     <div class="shopTabs">
       <button class="btn small selected" data-shoptab="gear">⚔ Снаряжение</button>
+      <button class="btn small" data-shoptab="market">🛒 Общий рынок</button>
       <button class="btn small" data-shoptab="spend">💰 Траты</button>
       <button class="btn small vip" data-shoptab="vip">♛ VIP</button>
     </div>
     <div class="shopHead"><span id="shopHeadText">Оружие и броня · экипируется сразу после покупки</span><span>Золото: <b id="shopGold">0</b></span></div>
     <div class="shopGrid" id="shopGrid"></div>
+    <div class="shopGrid hidden" id="shopMarket"></div>
     <div class="shopGrid hidden" id="shopSpend"></div>
     <div class="shopGrid hidden" id="shopVip"></div>
-    <div id="shopHint" style="margin-top:14px;font-size:11px;color:var(--muted)">Меч — ближний бой, посох — заряд без маны, лук — стрельба на расстоянии.</div>
+    <div id="shopHint" style="margin-top:14px;font-size:11px;color:var(--muted)">Меч — ближний бой, посох — заряд без маны, лук — стрельба на расстоянии. Общий рынок обновляется со временем.</div>
   </div>
 
   <!-- Журнал -->
