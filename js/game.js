@@ -58,7 +58,7 @@
       // Качество графики: 0 — экономное, 1 — высокое, 2 — 4K (до 3840×2160).
       var QUALITY_KEY = 'emberfall_quality';
       var QUALITY_NAMES = ['Экономное', 'Высокое', '4K'];
-      var quality = 1;
+      var quality = 0;
       try {
         var savedQuality = parseInt(localStorage.getItem(QUALITY_KEY), 10);
         if (savedQuality === 0 || savedQuality === 1 || savedQuality === 2) quality = savedQuality;
@@ -70,16 +70,16 @@
         var dpr = window.devicePixelRatio || 1;
         var ratio, shadowSize;
         if (q === 0) {
-          ratio = 1;
+          ratio = Math.min(dpr, 1);
           shadowSize = 0;
         } else if (q === 2) {
           // 4K: на FullHD — 2× суперсэмплинг, на 4K-мониторе — нативный пиксель.
           var fit = Math.min(3840 / Math.max(1, w), 2160 / Math.max(1, h));
-          ratio = Math.min(3, Math.max(1, fit));
-          shadowSize = 4096;
-        } else {
-          ratio = Math.min(dpr, 2);
+          ratio = Math.min(2.5, Math.max(1, fit));
           shadowSize = 2048;
+        } else {
+          ratio = Math.min(dpr, 1.5);
+          shadowSize = 1024;
         }
         renderer.setPixelRatio(ratio);
         renderer.setSize(w, h);
@@ -92,13 +92,18 @@
           composer.setPixelRatio(ratio);
           composer.setSize(w, h);
         }
+        if (bloom) {
+          bloom.strength = q === 0 ? 0 : (q === 2 ? 0.55 : 0.35);
+          bloom.radius = q === 0 ? 0 : 0.55;
+          bloom.threshold = q === 0 ? 1 : 0.86;
+        }
         var btnQuality = $('btnQuality');
         if (btnQuality) btnQuality.textContent = 'Качество: ' + QUALITY_NAMES[q];
         try { localStorage.setItem(QUALITY_KEY, String(q)); } catch (e) {}
         if (!quiet) {
-          toast(q === 0 ? 'Экономное качество: тени и bloom выключены' :
-                q === 1 ? 'Высокое качество: тени и bloom включены' :
-                '4K: рендер до 3840×2160, тени 4096px', 'cyan');
+          toast(q === 0 ? 'Экономное качество: без теней и bloom (максимум FPS)' :
+                q === 1 ? 'Высокое качество: лёгкие тени и bloom' :
+                '4K: высокий рендер (может лагать на слабом ПК)', 'cyan');
         }
       }
 
@@ -2089,6 +2094,10 @@
       // ------------------------------------------------------------------
       function burst(pos, color, count, speed, life, size) {
         count = count || 10; speed = speed || 3; life = life || 0.6; size = size || 0.08;
+        if (quality === 0) count = Math.max(2, Math.floor(count * 0.35));
+        else if (quality === 1) count = Math.max(3, Math.floor(count * 0.65));
+        var maxParticles = quality === 0 ? 120 : (quality === 2 ? 450 : 260);
+        if (particles.length > maxParticles) count = Math.min(count, 2);
         for (var i = 0; i < count; i++) {
           var m = new THREE.Mesh(
             new THREE.IcosahedronGeometry(size * rand(0.6, 1.4), 0),
@@ -3499,7 +3508,7 @@
         spawnTimer -= dt;
         var aliveNormals = 0;
         for (var i = 0; i < enemies.length; i++) if (!enemies[i].dead && !enemies[i].boss) aliveNormals++;
-        var cap = 12 + Math.min(4, player.level);
+        var cap = (quality === 0 ? 8 : (quality === 2 ? 16 : 12)) + Math.min(3, Math.floor(player.level / 2));
         if (spawnTimer <= 0 && aliveNormals < cap && state === 'playing') {
           spawnTimer = rand(2.8, 5.2);
           var a = rand(0, TAU), radius = rand(20, 46);
@@ -4100,7 +4109,7 @@
       function updateMinimap(dt) {
         mmTick -= dt;
         if (mmTick > 0) return;
-        mmTick = 0.08;
+        mmTick = quality === 0 ? 0.22 : (quality === 2 ? 0.1 : 0.14);
         var S = 320, c = S / 2, scale = 2.7;
         mmCtx.clearRect(0, 0, S, S);
         mmCtx.save();
@@ -5314,12 +5323,12 @@
 
         uiTick -= dt;
         if (uiTick <= 0) {
-          uiTick = 0.06;
+          uiTick = quality === 0 ? 0.12 : 0.08;
           if (state !== 'start') {
             updateHUD();
-            updateMinimap(1);
           }
         }
+        if (state !== 'start') updateMinimap(dt);
 
         if (quality > 0 && composer) composer.render();
         else renderer.render(scene, camera);
