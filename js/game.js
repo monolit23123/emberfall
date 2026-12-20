@@ -174,9 +174,15 @@
           ex: 130, ez: 86, ix: 320, iz: 400, radius: 20,
           reward: 240, sub: 'Мини-босс: Пепельный жрец',
           bossType: 'ember', bossName: 'Пепельный жрец', bossColor: 0xff8a4a
+        },
+        {
+          name: 'Гробница короля',
+          ex: -10, ez: -150, ix: 320, iz: 540, radius: 22,
+          reward: 280, sub: 'Мини-босс: Древний король',
+          bossType: 'warden', bossName: 'Древний король', bossColor: 0xd46aff
         }
       ];
-      var dungeonCleared = [false, false, false, false];
+      var dungeonCleared = [false, false, false, false, false];
 
       // Биомы определяются по координатам мира: у каждой зоны свой цвет и обитатели.
       function biomeAt(x, z) {
@@ -1611,6 +1617,7 @@
         level: 1, xp: 0, xpNext: 60, gold: 25, potions: 3,
         str: 10, agi: 8, int: 10, skillPoints: 0,
         attackCd: 0, spellCd: 0, dodgeCd: 0, invuln: 0, attackAnim: 0,
+        novaCd: 0, dashCd: 0, slamCd: 0,
         dodgeT: 0, dodgeDir: new THREE.Vector3(),
         kills: 0, crits: 0, spells: 0, deaths: 0,
         goldEarned: 0, chestsOpened: 0, bossesKilled: 0, talks: 0, trades: 0,
@@ -1743,6 +1750,8 @@
       var spawnTimer = 0;
       var shopDiscount = 0; // скидка от торга, %
       var talkedSet = {};
+      var pvpEnabled = false;
+      var dungeonAutoCd = 0;
 
       var chestPositions = [[-9, 2], [16, -16], [-20, -12], [7, -45], [-6, -44]];
       // Часть сундуков содержит VIP-награды (одноразово, сохраняется по opened-флагу).
@@ -2289,17 +2298,19 @@
       function enterDungeon(du) {
         if (activeDungeon) return;
         activeDungeon = du;
+        dungeonAutoCd = 2.5;
         player.pos.set(du.ix, groundY(du.ix, du.iz), du.iz + du.radius - 7);
         player.vel.set(0, 0, 0);
         cameraYaw = Math.PI;
         updateChunks(true);
         spawnDungeonEncounter(du);
-        toast('Вы вошли: ' + du.name, 'cyan');
+        toast('Подземелье активировалось: ' + du.name, 'cyan');
         ringEffect(player.pos, 0x9a6bff, 4);
       }
       function leaveDungeon(du) {
         clearDungeon(du);
         activeDungeon = null;
+        dungeonAutoCd = 2.5;
         player.pos.set(du.ex, groundY(du.ex, du.ez), du.ez + 3);
         player.vel.set(0, 0, 0);
         updateChunks(true);
@@ -2495,6 +2506,35 @@
         }
       }
 
+      function canPvp() { return !!(pvpEnabled && gameMode === 'online' && NET && NET.isConnected() && NET.getUser()); }
+      function pvpHitRemote(targetId, dmg, kind) { if (canPvp()) NET.sendPvp(targetId, dmg, kind); }
+      function hitRemotePlayersInRadius(center, radius, dmg, kind) {
+        if (!canPvp()) return 0;
+        var n = 0;
+        for (var id in remotePlayers) {
+          if (!Object.prototype.hasOwnProperty.call(remotePlayers, id)) continue;
+          var rp = remotePlayers[id]; if (!rp) continue;
+          var dx = rp.group.position.x - center.x, dz = rp.group.position.z - center.z;
+          if (Math.hypot(dx, dz) <= radius) { pvpHitRemote(id, dmg, kind); n++; }
+        }
+        return n;
+      }
+      function hitRemotePlayersInCone(origin, dir, reach, dmg, kind) {
+        if (!canPvp()) return 0;
+        var n = 0;
+        for (var id in remotePlayers) {
+          if (!Object.prototype.hasOwnProperty.call(remotePlayers, id)) continue;
+          var rp = remotePlayers[id]; if (!rp) continue;
+          var to = new THREE.Vector3(rp.group.position.x - origin.x, 0, rp.group.position.z - origin.z);
+          var dist = to.length();
+          if (dist > reach) continue;
+          if (dist > 0.001) to.normalize();
+          if (to.dot(dir) < 0.05) continue;
+          pvpHitRemote(id, dmg, kind); n++;
+        }
+        return n;
+      }
+
       function damagePlayer(amount, sourcePos) {
         if (state !== 'playing' || player.invuln > 0 || player.dodgeT > 0) return;
         var reduce = eDefense();
@@ -2585,6 +2625,8 @@
           damageEnemy(e, meleeDamage() * (crit ? critMultiplier('melee') : 1), crit, 'melee');
           hitAny = true;
         }
+        var pvpHits = hitRemotePlayersInCone(player.pos, dir, reach + 0.8, Math.round(meleeDamage() * 0.75), 'melee');
+        if (pvpHits > 0) { hitAny = true; toast('PvP: удар по игроку!', 'red'); }
         if (hitAny) shake = Math.max(shake, 0.18);
       }
 
@@ -2626,6 +2668,86 @@
         burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), 0x6fe3a0, 14, 2.5, 0.7, 0.07);
         sound.potion();
         updateHUD();
+      }
+
+      function castNova() {
+        if (player.novaCd > 0 || player.mp < 18 || player.dodgeT > 0) return;
+        player.mp -= 18;
+        player.novaCd = 8;
+        player.spells++;
+        var c = new THREE.Vector3(player.pos.x, player.pos.y + 0.2, player.pos.z);
+        ringEffect(c, 0xff8a4a, 2.2);
+        ringEffect(c, 0xffd36a, 4.8);
+        burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), 0xffa45a, 55, 6.5, 0.9, 0.12);
+        sound.spell();
+        shake = Math.max(shake, 0.45);
+        var dmg = Math.round(spellDamage() * 1.15);
+        for (var i = 0; i < enemies.length; i++) {
+          var e = enemies[i]; if (e.dead) continue;
+          var d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
+          if (d < 6.8) {
+            damageEnemy(e, dmg, false, 'spell');
+            var kb = new THREE.Vector3(e.pos.x - player.pos.x, 0, e.pos.z - player.pos.z);
+            if (kb.lengthSq() > 0.001) { kb.normalize(); e.pos.addScaledVector(kb, 1.2); }
+          }
+        }
+        var pvpN = hitRemotePlayersInRadius(player.pos, 6.8, Math.round(dmg * 0.7), 'nova');
+        if (pvpN > 0) toast('PvP: огненная волна!', 'red');
+        var ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.16, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffa44a, transparent: true, opacity: 0.95 }));
+        ring.rotation.x = -Math.PI / 2; ring.position.copy(c); scene.add(ring);
+        slashes.push({ mesh: ring, life: 0.55, grow: true });
+      }
+
+      function castShadowStrike() {
+        if (player.dashCd > 0 || player.mp < 14 || player.dodgeT > 0) return;
+        player.mp -= 14;
+        player.dashCd = 6;
+        player.spells++;
+        var dir = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize();
+        var start = player.pos.clone();
+        player.pos.addScaledVector(dir, 7.5);
+        player.pos.y = groundY(player.pos.x, player.pos.z);
+        player.invuln = Math.max(player.invuln, 0.35);
+        sound.blink();
+        ringEffect(start, 0xa56bff, 2.0);
+        ringEffect(player.pos, 0x9be8ff, 2.0);
+        burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), 0xb488ff, 24, 4, 0.7, 0.09);
+        var dmg = Math.round(meleeDamage() * 1.4);
+        for (var i = 0; i < enemies.length; i++) {
+          var e = enemies[i]; if (e.dead) continue;
+          // hit enemies near the dash line / destination
+          var to = new THREE.Vector3().subVectors(e.pos, start).setY(0);
+          var proj = clamp(to.dot(dir), 0, 7.5);
+          var closest = start.clone().addScaledVector(dir, proj);
+          var d = Math.hypot(e.pos.x - closest.x, e.pos.z - closest.z);
+          if (d < 2.4) damageEnemy(e, dmg, Math.random() < critChance(), 'melee');
+        }
+        hitRemotePlayersInCone(start, dir, 8.5, Math.round(dmg * 0.7), 'dash');
+        toast('Теневой рывок!', 'cyan');
+      }
+
+      function castSlam() {
+        if (player.slamCd > 0 || player.mp < 20 || player.dodgeT > 0) return;
+        player.mp -= 20;
+        player.slamCd = 10;
+        player.spells++;
+        var c = new THREE.Vector3(player.pos.x, groundY(player.pos.x, player.pos.z) + 0.1, player.pos.z);
+        ringEffect(c, 0xffc86a, 2.8);
+        ringEffect(c, 0xff8a3a, 5.5);
+        burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.8, player.pos.z), 0xffc86a, 40, 5, 0.9, 0.1);
+        sound.boss();
+        shake = Math.max(shake, 0.8);
+        var dmg = Math.round((spellDamage() + meleeDamage()) * 0.75);
+        for (var i = 0; i < enemies.length; i++) {
+          var e = enemies[i]; if (e.dead) continue;
+          var d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
+          if (d < 7.5) damageEnemy(e, dmg, false, 'spell');
+        }
+        var pvpN = hitRemotePlayersInRadius(player.pos, 7.5, Math.round(dmg * 0.7), 'slam');
+        if (pvpN > 0) toast('PvP: ударная волна!', 'red');
+        var ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.2, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffc86a, transparent: true, opacity: 0.9 }));
+        ring.rotation.x = -Math.PI / 2; ring.position.copy(c); scene.add(ring);
+        slashes.push({ mesh: ring, life: 0.6, grow: true });
       }
 
       var TRADER_GOODS = [
@@ -2950,6 +3072,10 @@
         player.attackCd = Math.max(0, player.attackCd - dt);
         player.spellCd = Math.max(0, player.spellCd - dt);
         player.dodgeCd = Math.max(0, player.dodgeCd - dt);
+        player.novaCd = Math.max(0, (player.novaCd || 0) - dt);
+        player.dashCd = Math.max(0, (player.dashCd || 0) - dt);
+        player.slamCd = Math.max(0, (player.slamCd || 0) - dt);
+        dungeonAutoCd = Math.max(0, (dungeonAutoCd || 0) - dt);
         player.invuln = Math.max(0, player.invuln - dt);
         player.stamina = Math.min(player.maxStamina, player.stamina + (player.dodgeT > 0 ? 0 : 17 * dt));
         player.mp = Math.min(player.maxMp, player.mp + (3.2 + (player.upgrades.regen || 0) * 0.5) * dt);
@@ -3290,6 +3416,21 @@
                 break;
               }
             }
+            if (!hit && canPvp()) {
+              for (var rid in remotePlayers) {
+                if (!Object.prototype.hasOwnProperty.call(remotePlayers, rid)) continue;
+                var rp = remotePlayers[rid]; if (!rp) continue;
+                var rdy = p.mesh.position.y - (rp.group.position.y + 1.2);
+                var rd = Math.hypot(p.mesh.position.x - rp.group.position.x, p.mesh.position.z - rp.group.position.z, rdy * 0.6);
+                if (rd < 1.2) {
+                  pvpHitRemote(rid, Math.round(p.dmg * 0.75), 'spell');
+                  ringEffect(new THREE.Vector3(p.mesh.position.x, rp.group.position.y + 0.1, p.mesh.position.z), 0xff7a6a, 1.4);
+                  toast('PvP: попадание!', 'red');
+                  hit = true;
+                  break;
+                }
+              }
+            }
           }
           if (hit || p.life <= 0) {
             if (!hit) burst(p.mesh.position, p.color || 0x6be4ff, 6, 2, 0.4, 0.06);
@@ -3538,6 +3679,8 @@
         $('goldText').textContent = player.gold;
         $('potionText').textContent = player.potions;
         $('slotPotions').textContent = player.potions;
+        var pvpEl = $('pvpState');
+        if (pvpEl) { pvpEl.textContent = pvpEnabled ? 'ВКЛ' : 'ВЫКЛ'; pvpEl.style.color = pvpEnabled ? '#ff8a8a' : '#9bb0bf'; }
         $('sStr').textContent = player.str;
         $('sAgi').textContent = player.agi;
         $('sInt').textContent = player.int;
@@ -3566,9 +3709,12 @@
         }
 
         var cds = [
-          ['attack', player.attackCd / 0.48],
+          ['attack', player.attackCd / Math.max(0.2, (currentWeapon().speed || 0.48))],
           ['spell', player.spellCd / 0.68],
           ['dodge', player.dodgeCd / 0.9],
+          ['nova', (player.novaCd || 0) / 8],
+          ['dash', (player.dashCd || 0) / 6],
+          ['slam', (player.slamCd || 0) / 10],
           ['potion', 0]
         ];
         for (var i = 0; i < cds.length; i++) {
@@ -3584,11 +3730,21 @@
         }
         var nv = nearestVillager();
         var interactEl = $('interact');
+        // Самоактивирующиеся подземелья: вход/выход срабатывает при приближении.
+        if (!nv && it && state === 'playing' && !panelOpen && dungeonAutoCd <= 0) {
+          if (it.kind === 'dungeonEnter' && !activeDungeon) {
+            dungeonAutoCd = 2.5;
+            enterDungeon(it.dungeon);
+          } else if (it.kind === 'dungeonExit' && activeDungeon) {
+            dungeonAutoCd = 2.5;
+            leaveDungeon(it.dungeon);
+          }
+        }
         if (nv) {
           interactEl.textContent = 'E — поговорить: ' + (nv.name || 'житель');
           interactEl.classList.remove('hidden');
         } else if (it) {
-          interactEl.textContent = it.kind === 'shop' ? 'E — открыть лавку' : (it.kind === 'dungeonEnter' ? 'E — войти в подземелье' : (it.kind === 'dungeonExit' ? 'E — выйти из подземелья' : 'E — взаимодействовать'));
+          interactEl.textContent = it.kind === 'shop' ? 'E — открыть лавку' : (it.kind === 'dungeonEnter' ? 'E — вход в подземелье (авто)' : (it.kind === 'dungeonExit' ? 'E — выход из подземелья (авто)' : 'E — взаимодействовать'));
           interactEl.classList.remove('hidden');
         } else {
           interactEl.classList.add('hidden');
@@ -4199,6 +4355,7 @@
         player.gold = 25; player.potions = 3;
         player.kills = 0; player.crits = 0; player.spells = 0; player.deaths = 0;
         player.goldEarned = 0; player.chestsOpened = 0; player.bossesKilled = 0; player.talks = 0; player.trades = 0;
+        player.novaCd = 0; player.dashCd = 0; player.slamCd = 0;
         player.pos.set(0, groundY(0, 12), 12);
         player.vel.set(0, 0, 0);
         quest.main = 0; quest.mainProg = 0;
@@ -4511,6 +4668,13 @@
         NET.on('state', function (msg) {
           applyRemoteState(msg.id, msg.state);
         });
+        NET.on('pvp', function (msg) {
+          if (!pvpEnabled || state !== 'playing') return;
+          var dmg = Math.max(0, Math.min(220, Number(msg.dmg) || 0));
+          if (!dmg) return;
+          damagePlayer(dmg, null);
+          appendChat('PvP', (msg.fromName || 'Игрок') + ' попал по вам (' + (msg.kind || 'удар') + ', -' + Math.round(dmg) + ')', false, '#ff8a8a');
+        });
         NET.on('chat', function (msg) {
           appendChat(msg.name || 'Игрок', msg.text || '', false, msg.color);
         });
@@ -4667,6 +4831,14 @@
         if (e.code === 'KeyE') interact();
         if (e.code === 'KeyJ') playerAttack();
         if (e.code === 'KeyK') playerSpell();
+        if (e.code === 'KeyR') castNova();
+        if (e.code === 'KeyF') castShadowStrike();
+        if (e.code === 'Digit3') castSlam();
+        if (e.code === 'KeyP') {
+          pvpEnabled = !pvpEnabled;
+          toast(pvpEnabled ? 'PvP включено' : 'PvP выключено', pvpEnabled ? 'red' : 'cyan');
+          updateHUD();
+        }
         if (e.code === 'Space') {
           var f = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
           var s = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
@@ -4675,6 +4847,7 @@
         }
         if (e.code === 'Digit1') playerAttack();
         if (e.code === 'Digit2') playerSpell();
+        if (e.code === 'Digit4') castNova();
       });
       window.addEventListener('keyup', function (e) { keys[e.code] = false; });
       window.addEventListener('blur', function () { keys = {}; });

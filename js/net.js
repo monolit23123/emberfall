@@ -246,6 +246,8 @@
         emit('chat', msg);
       } else if (msg.t === 'emote') {
         emit('emote', msg);
+      } else if (msg.t === 'pvp') {
+        emit('pvp', msg);
       } else if (msg.t === 'pong') {
         emit('pong', msg);
       }
@@ -320,6 +322,11 @@
     return send({ t: 'emote', emote: emote });
   }
 
+  function sendPvp(targetId, dmg, kind) {
+    if (!state.connected) return false;
+    return send({ t: 'pvp', target: String(targetId || ''), dmg: Math.max(0, Math.min(220, Number(dmg) || 0)), kind: String(kind || 'hit') });
+  }
+
   loadToken();
 
   window.EmberfallNet = {
@@ -343,6 +350,7 @@
     disconnect: disconnect,
     sendState: sendState,
     sendChat: sendChat,
-    sendEmote: sendEmote
+    sendEmote: sendEmote,
+    sendPvp: sendPvp
   };
 })();

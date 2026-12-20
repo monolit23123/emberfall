@@ -481,6 +481,16 @@ wss.on('connection', (ws, req, user) => {
       const emote = cleanText(msg.emote, 24);
       if (!emote) return;
       broadcastAll({ t: 'emote', id, name: displayNameOf(user), emote });
+    } else if (msg.t === 'pvp') {
+      // PvP-удар: сервер только ретранслирует цели, урон ограничен.
+      const target = cleanText(msg.target, 40);
+      const dmg = Math.max(0, Math.min(220, Number(msg.dmg) || 0));
+      const kind = cleanText(msg.kind, 20) || 'hit';
+      if (!target || !dmg) return;
+      const to = online.get(target);
+      if (to && to.ws.readyState === WebSocket.OPEN) {
+        try { to.ws.send(JSON.stringify({ t: 'pvp', from: id, fromName: displayNameOf(user), dmg: dmg, kind: kind })); } catch (err) { /* ignore */ }
+      }
     } else if (msg.t === 'ping') {
       try { ws.send(JSON.stringify({ t: 'pong', ts: msg.ts || now })); } catch (err) { /* ignore */ }
     }
