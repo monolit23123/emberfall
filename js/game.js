@@ -904,62 +904,85 @@
 
       function makeHero() {
         var g = new THREE.Group();
-        var steel = new THREE.MeshStandardMaterial({ color: 0x7e9cae, metalness: 0.72, roughness: 0.35 });
-        var dark = new THREE.MeshStandardMaterial({ color: 0x263443, metalness: 0.35, roughness: 0.6 });
-        var cloth = new THREE.MeshStandardMaterial({ color: 0x315a7d, roughness: 0.85 });
-        var gold = new THREE.MeshStandardMaterial({ color: 0xd8ad5e, metalness: 0.8, roughness: 0.3 });
-        var skin = new THREE.MeshStandardMaterial({ color: 0xd9b08c, roughness: 0.8 });
-        var glow = new THREE.MeshStandardMaterial({ color: 0x8ff0ff, emissive: 0x2fb9de, emissiveIntensity: 2.2, roughness: 0.2 });
+        var steel = new THREE.MeshStandardMaterial({ color: 0x8ea4b2, metalness: 0.78, roughness: 0.28 });
+        var dark = new THREE.MeshStandardMaterial({ color: 0x2a3642, metalness: 0.25, roughness: 0.72 });
+        var cloth = new THREE.MeshStandardMaterial({ color: 0x3a6a8f, roughness: 0.92 });
+        var leather = new THREE.MeshStandardMaterial({ color: 0x6b4a34, roughness: 0.95 });
+        var gold = new THREE.MeshStandardMaterial({ color: 0xe0b86a, metalness: 0.85, roughness: 0.28 });
+        var skin = new THREE.MeshStandardMaterial({ color: 0xe2c19f, roughness: 0.75 });
+        var glow = new THREE.MeshStandardMaterial({ color: 0x9ff6ff, emissive: 0x35c9ea, emissiveIntensity: 2.1, roughness: 0.2 });
 
-        var torso = mesh(new THREE.CapsuleGeometry(0.34, 0.62, 4, 10), steel); torso.position.y = 1.42; g.add(torso);
-        var chest = mesh(new THREE.BoxGeometry(0.78, 0.5, 0.5), dark); chest.position.y = 1.55; g.add(chest);
-        var emblem = mesh(new THREE.OctahedronGeometry(0.13, 0), glow); emblem.position.set(0, 1.6, 0.29); g.add(emblem);
-        var belt = mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.13, 10), gold); belt.position.y = 1.12; g.add(belt);
-        var head = mesh(new THREE.SphereGeometry(0.27, 14, 12), skin); head.position.y = 2.13; g.add(head);
-        var helm = mesh(new THREE.SphereGeometry(0.29, 12, 10, 0, TAU, 0, Math.PI * 0.55), steel); helm.position.y = 2.16; g.add(helm);
-        var crest = mesh(new THREE.BoxGeometry(0.07, 0.34, 0.3), gold); crest.position.y = 2.44; g.add(crest);
-        var cloak = mesh(new THREE.ConeGeometry(0.62, 1.35, 8, 1, true), cloth);
-        cloak.position.set(0, 1.2, -0.16); cloak.rotation.x = -0.08; g.add(cloak);
+        // Торс и броня
+        var hips = mesh(new THREE.CylinderGeometry(0.30, 0.36, 0.28, 10), dark); hips.position.y = 1.05; g.add(hips);
+        var torso = mesh(new THREE.CapsuleGeometry(0.33, 0.56, 6, 12), cloth); torso.position.y = 1.46; g.add(torso);
+        var chest = mesh(new THREE.BoxGeometry(0.72, 0.52, 0.42), steel); chest.position.set(0, 1.58, 0.02); g.add(chest);
+        var chest2 = mesh(new THREE.BoxGeometry(0.56, 0.22, 0.44), steel); chest2.position.set(0, 1.34, 0.04); g.add(chest2);
+        var emblem = mesh(new THREE.OctahedronGeometry(0.11, 0), glow); emblem.position.set(0, 1.58, 0.25); g.add(emblem);
+        var belt = mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.1, 12), leather); belt.position.y = 1.16; g.add(belt);
+        var buckle = mesh(new THREE.BoxGeometry(0.12, 0.1, 0.05), gold); buckle.position.set(0, 1.16, 0.33); g.add(buckle);
 
-        // Детали героя: причёска, глаза, наплечники, застёжка плаща, сума
-        var hair = mesh(new THREE.SphereGeometry(0.25, 10, 8), dark);
-        hair.position.set(0, 2.17, 0.11); hair.scale.set(1.02, 0.72, 0.65); g.add(hair);
+        // Голова
+        var neck = mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.16, 8), skin); neck.position.y = 1.86; g.add(neck);
+        var head = mesh(new THREE.SphereGeometry(0.26, 16, 14), skin); head.position.y = 2.12; head.scale.set(0.95, 1.02, 0.92); g.add(head);
+        var jaw = mesh(new THREE.SphereGeometry(0.16, 10, 8), skin); jaw.position.set(0, 1.98, 0.07); jaw.scale.set(1,0.55,1); g.add(jaw);
+        var nose = mesh(new THREE.BoxGeometry(0.05, 0.08, 0.08), new THREE.MeshStandardMaterial({ color: 0xd4ae8a, roughness: 0.8 })); nose.position.set(0, 2.08, 0.24); g.add(nose);
+        var hair = mesh(new THREE.SphereGeometry(0.255, 12, 10), new THREE.MeshStandardMaterial({ color: 0x5a3f2a, roughness: 1 }));
+        hair.position.set(0, 2.18, -0.02); hair.scale.set(1.02, 0.72, 0.95); g.add(hair);
         for (var he = -1; he <= 1; he += 2) {
-          var eye = mesh(new THREE.SphereGeometry(0.035, 8, 8), glow);
-          eye.position.set(he * 0.1, 2.12, 0.24); g.add(eye);
+          var eyeWhite = mesh(new THREE.SphereGeometry(0.032, 8, 8), new THREE.MeshStandardMaterial({ color: 0xf2f6ff, roughness: 0.4 }));
+          eyeWhite.position.set(he * 0.085, 2.12, 0.22); g.add(eyeWhite);
+          var eye = mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshStandardMaterial({ color: 0x3aaed0, emissive: 0x1b7f9a, emissiveIntensity: 0.8 }));
+          eye.position.set(he * 0.085, 2.12, 0.245); g.add(eye);
+          var brow = mesh(new THREE.BoxGeometry(0.08, 0.02, 0.03), new THREE.MeshStandardMaterial({ color: 0x4a3424, roughness: 1 }));
+          brow.position.set(he * 0.085, 2.17, 0.22); brow.rotation.z = he * -0.15; g.add(brow);
         }
+
+        var helm = mesh(new THREE.SphereGeometry(0.285, 14, 12, 0, TAU, 0, Math.PI * 0.56), steel); helm.position.y = 2.16; g.add(helm);
+        var crest = mesh(new THREE.BoxGeometry(0.06, 0.3, 0.28), gold); crest.position.y = 2.42; g.add(crest);
+        var cloak = mesh(new THREE.ConeGeometry(0.68, 1.45, 10, 1, true), new THREE.MeshStandardMaterial({ color: 0x2f6289, roughness: 0.95, side: THREE.DoubleSide }));
+        cloak.position.set(0, 1.2, -0.18); cloak.rotation.x = -0.1; g.add(cloak);
+
+        // Наплечники и плащ
         for (var sh = -1; sh <= 1; sh += 2) {
-          var pad = mesh(new THREE.SphereGeometry(0.19, 10, 8), steel);
-          pad.position.set(sh * 0.44, 1.78, 0); pad.scale.y = 0.62; g.add(pad);
-          var trim = mesh(new THREE.TorusGeometry(0.17, 0.025, 5, 14), gold);
-          trim.position.set(sh * 0.44, 1.72, 0); trim.rotation.x = Math.PI / 2; g.add(trim);
+          var pad = mesh(new THREE.SphereGeometry(0.18, 12, 10), steel);
+          pad.position.set(sh * 0.43, 1.78, 0); pad.scale.set(1, 0.62, 1.05); g.add(pad);
+          var trim = mesh(new THREE.TorusGeometry(0.16, 0.022, 6, 16), gold);
+          trim.position.set(sh * 0.43, 1.72, 0); trim.rotation.x = Math.PI / 2; g.add(trim);
         }
-        var clasp = mesh(new THREE.TorusGeometry(0.11, 0.035, 6, 14), gold);
-        clasp.position.set(0, 1.86, -0.2); clasp.rotation.x = 0.5; g.add(clasp);
-        var pouch = mesh(new THREE.BoxGeometry(0.22, 0.24, 0.13), cloth);
-        pouch.position.set(0.34, 1.0, 0.09); pouch.rotation.z = -0.15; g.add(pouch);
+        var clasp = mesh(new THREE.TorusGeometry(0.1, 0.03, 6, 16), gold);
+        clasp.position.set(0, 1.84, -0.2); clasp.rotation.x = 0.5; g.add(clasp);
+        var pouch = mesh(new THREE.BoxGeometry(0.2, 0.22, 0.12), leather);
+        pouch.position.set(0.32, 1.0, 0.1); pouch.rotation.z = -0.15; g.add(pouch);
 
         function limb(x, y, w, h, mat) {
           var pivot = new THREE.Group();
           pivot.position.set(x, y, 0);
-          var m = mesh(new THREE.CapsuleGeometry(w, h, 3, 8), mat);
-          m.position.y = -(h / 2 + w);
-          pivot.add(m); g.add(pivot);
+          var upper = mesh(new THREE.CapsuleGeometry(w, h, 4, 10), mat);
+          upper.position.y = -(h / 2 + w);
+          pivot.add(upper); g.add(pivot);
           return pivot;
         }
-        var armL = limb(-0.48, 1.72, 0.11, 0.42, steel);
-        var armR = limb(0.48, 1.72, 0.11, 0.42, steel);
-        var legL = limb(-0.19, 1.05, 0.14, 0.5, dark);
-        var legR = limb(0.19, 1.05, 0.14, 0.5, dark);
+        var armL = limb(-0.48, 1.72, 0.1, 0.38, cloth);
+        var armR = limb(0.48, 1.72, 0.1, 0.38, cloth);
+        var legL = limb(-0.18, 1.0, 0.13, 0.42, dark);
+        var legR = limb(0.18, 1.0, 0.13, 0.42, dark);
 
-        // Накладки на руки и сапоги
+        // Предплечья/кисти/ботинки
         for (var ar = 0; ar < 2; ar++) {
-          var bracer = mesh(new THREE.CylinderGeometry(0.135, 0.115, 0.24, 8), gold);
-          bracer.position.y = -0.4;
-          (ar === 0 ? armL : armR).add(bracer);
-          var boot = mesh(new THREE.BoxGeometry(0.26, 0.18, 0.36), steel);
-          boot.position.set(0, -0.86, 0.08);
-          (ar === 0 ? legL : legR).add(boot);
+          var arm = (ar === 0 ? armL : armR);
+          var leg = (ar === 0 ? legL : legR);
+          var fore = mesh(new THREE.CapsuleGeometry(0.085, 0.28, 4, 8), skin);
+          fore.position.y = -0.72; arm.add(fore);
+          var bracer = mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.22, 10), steel);
+          bracer.position.y = -0.42; arm.add(bracer);
+          var hand = mesh(new THREE.SphereGeometry(0.09, 10, 8), skin);
+          hand.position.y = -0.94; arm.add(hand);
+          var shin = mesh(new THREE.CapsuleGeometry(0.11, 0.34, 4, 8), dark);
+          shin.position.y = -0.72; leg.add(shin);
+          var boot = mesh(new THREE.BoxGeometry(0.24, 0.18, 0.38), leather);
+          boot.position.set(0, -0.98, 0.07); leg.add(boot);
+          var knee = mesh(new THREE.SphereGeometry(0.1, 8, 8), steel);
+          knee.position.y = -0.46; knee.scale.y = 0.7; leg.add(knee);
         }
 
         // Меч в правой руке
@@ -975,7 +998,7 @@
         var guard = mesh(new THREE.BoxGeometry(0.42, 0.07, 0.1), gold); guard.position.y = -0.1; sword.add(guard);
         var grip = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 6), dark); grip.position.y = 0.07; sword.add(grip);
         var pommel = mesh(new THREE.OctahedronGeometry(0.07, 0), glow); pommel.position.y = 0.25; sword.add(pommel);
-        sword.position.y = -0.72;
+        sword.position.y = -0.92;
         sword.rotation.x = -0.35;
         armR.add(sword);
 
@@ -1875,21 +1898,48 @@
       function makeVillager(role) {
         var g = new THREE.Group();
         var color = role === 'merchant' ? 0x9a6a3c : (role === 'guard' ? 0x496f92 : (role === 'elder' ? 0x8a5aa8 : 0x6b7f5a));
-        var cloth = new THREE.MeshStandardMaterial({ color: color, roughness: 0.9 });
-        var skin = new THREE.MeshStandardMaterial({ color: 0xd7ad87, roughness: 0.85 });
-        var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.29, 0.5, 3, 8), cloth);
-        body.position.y = 1.05; body.castShadow = true; g.add(body);
-        var head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), skin);
-        head.position.y = 1.72; head.castShadow = true; g.add(head);
-        var hat = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.4, 8), cloth);
-        hat.position.y = 2.0; hat.castShadow = true; g.add(hat);
+        var cloth = new THREE.MeshStandardMaterial({ color: color, roughness: 0.92 });
+        var leather = new THREE.MeshStandardMaterial({ color: 0x5b4634, roughness: 0.95 });
+        var skin = new THREE.MeshStandardMaterial({ color: 0xe1bf9a, roughness: 0.78 });
+        var hair = new THREE.MeshStandardMaterial({ color: role === 'elder' ? 0xc9c2b8 : 0x5a3f2a, roughness: 1 });
+        var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.48, 5, 10), cloth);
+        body.position.y = 1.08; body.castShadow = true; g.add(body);
+        var shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.3), cloth);
+        shoulders.position.y = 1.42; g.add(shoulders);
+        var neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.12, 8), skin);
+        neck.position.y = 1.55; g.add(neck);
+        var head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 14, 12), skin);
+        head.position.set(0, 1.76, 0); head.scale.set(0.95, 1.02, 0.92); head.castShadow = true; g.add(head);
+        var hairMesh = new THREE.Mesh(new THREE.SphereGeometry(0.225, 12, 10), hair);
+        hairMesh.position.set(0, 1.82, -0.01); hairMesh.scale.set(1.02, 0.7, 0.96); g.add(hairMesh);
         for (var s = -1; s <= 1; s += 2) {
-          var leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.42, 2, 6), new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 1 }));
-          leg.position.set(s * 0.14, 0.35, 0); leg.castShadow = true; g.add(leg);
+          var eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), new THREE.MeshStandardMaterial({ color: 0x2f3a3f, roughness: 0.4 }));
+          eye.position.set(s * 0.07, 1.77, 0.2); g.add(eye);
+          var arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.38, 4, 8), cloth);
+          arm.position.set(s * 0.36, 1.12, 0); arm.rotation.z = s * 0.12; g.add(arm);
+          var hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), skin);
+          hand.position.set(s * 0.42, 0.82, 0.04); g.add(hand);
+          var leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.4, 4, 8), leather);
+          leg.position.set(s * 0.13, 0.38, 0); leg.castShadow = true; g.add(leg);
+          var boot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.28), new THREE.MeshStandardMaterial({ color: 0x3a2a20, roughness: 1 }));
+          boot.position.set(s * 0.13, 0.08, 0.05); g.add(boot);
+        }
+        if (role !== 'guard') {
+          var hat = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 0.18, 10), cloth);
+          hat.position.y = 1.98; g.add(hat);
+        } else {
+          var helm = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10, 0, TAU, 0, Math.PI * 0.58), new THREE.MeshStandardMaterial({ color: 0x7a8ea0, metalness: 0.6, roughness: 0.35 }));
+          helm.position.y = 1.8; g.add(helm);
         }
         if (role === 'guard') {
-          var spear = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 2.2, 6), barkMat);
-          spear.position.set(0.42, 1.2, 0); spear.rotation.z = -0.18; g.add(spear);
+          var spear = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 2.2, 6), barkMat);
+          spear.position.set(0.46, 1.2, 0); spear.rotation.z = -0.18; g.add(spear);
+          var spearTip = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.22, 6), new THREE.MeshStandardMaterial({ color: 0xaebbc5, metalness: 0.8, roughness: 0.25 }));
+          spearTip.position.set(0.18, 2.28, 0); spearTip.rotation.z = -0.18; g.add(spearTip);
+        }
+        if (role === 'merchant') {
+          var bag = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), leather);
+          bag.position.set(-0.42, 0.88, 0.08); bag.scale.y = 1.1; g.add(bag);
         }
         return g;
       }
@@ -3499,7 +3549,7 @@
         // Далекие враги не копятся в бесконечном мире.
         for (var r = enemies.length - 1; r >= 0; r--) {
           var far = enemies[r];
-          if (!far.boss && !far.dead && far.pos.distanceTo(player.pos) > 105) {
+          if (!far.boss && !far.dead && !far.dungeon && far.pos.distanceTo(player.pos) > 120) {
             scene.remove(far.group);
             disposeGeometries(far.group);
             enemies.splice(r, 1);
@@ -3508,20 +3558,40 @@
         spawnTimer -= dt;
         var aliveNormals = 0;
         for (var i = 0; i < enemies.length; i++) if (!enemies[i].dead && !enemies[i].boss) aliveNormals++;
-        var cap = (quality === 0 ? 8 : (quality === 2 ? 16 : 12)) + Math.min(3, Math.floor(player.level / 2));
-        if (spawnTimer <= 0 && aliveNormals < cap && state === 'playing') {
-          spawnTimer = rand(2.8, 5.2);
-          var a = rand(0, TAU), radius = rand(20, 46);
-          var x = player.pos.x + Math.cos(a) * radius;
-          var z = player.pos.z + Math.sin(a) * radius;
-          // Не спавним прямо внутри арены босса.
-          var nearArena = false;
-          for (var ba = 0; ba < BOSS_DEFS.length; ba++) {
-            if (Math.hypot(x - BOSS_DEFS[ba].x, z - BOSS_DEFS[ba].z) < (BOSS_DEFS[ba].arenaRadius || 18) + 6) { nearArena = true; break; }
-          }
-          if (!nearArena) {
-            spawnEnemy(pickEnemyType(x, z), x, z);
-            burst(new THREE.Vector3(x, groundY(x, z) + 1, z), 0x9a7cff, 12, 3, 0.7, 0.08);
+        var cap = (quality === 0 ? 7 : (quality === 2 ? 15 : 11)) + Math.min(4, Math.floor(player.level / 2));
+        if (spawnTimer <= 0 && aliveNormals < cap && state === 'playing' && !activeDungeon) {
+          var missing = cap - aliveNormals;
+          spawnTimer = missing > 5 ? rand(1.2, 2.2) : rand(2.0, 3.8);
+
+          var pack = Math.min(missing, (Math.random() < 0.35 ? 2 : 1) + (player.level >= 4 && Math.random() < 0.25 ? 1 : 0));
+          for (var p = 0; p < pack; p++) {
+            var placed = false;
+            for (var tries = 0; tries < 8 && !placed; tries++) {
+              var a = rand(0, TAU);
+              var radius = rand(22, 58);
+              var x = player.pos.x + Math.cos(a) * radius;
+              var z = player.pos.z + Math.sin(a) * radius;
+
+              // Не спавним в деревне, в аренах боссов и в подземельных входах.
+              if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 34) continue;
+              var blocked = false;
+              for (var ba = 0; ba < BOSS_DEFS.length; ba++) {
+                if (Math.hypot(x - BOSS_DEFS[ba].x, z - BOSS_DEFS[ba].z) < (BOSS_DEFS[ba].arenaRadius || 18) + 8) { blocked = true; break; }
+              }
+              if (blocked) continue;
+              for (var di = 0; di < DUNGEONS.length; di++) {
+                var du = DUNGEONS[di];
+                if (Math.hypot(x - du.ex, z - du.ez) < 10) { blocked = true; break; }
+              }
+              if (blocked) continue;
+
+              var type = pickEnemyType(x, z);
+              // Иногда создаём небольшой отряд одного биома.
+              if (p > 0 && Math.random() < 0.55) type = pickEnemyType(x, z);
+              var e = spawnEnemy(type, x + rand(-2.5, 2.5), z + rand(-2.5, 2.5));
+              if (p === 0) burst(new THREE.Vector3(e.pos.x, groundY(e.pos.x, e.pos.z) + 1, e.pos.z), 0x9a7cff, 10, 2.6, 0.7, 0.08);
+              placed = true;
+            }
           }
         }
       }
