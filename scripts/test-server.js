@@ -116,6 +116,37 @@ function openWs(token) {
   // aura может быть доступна, если золота хватило; просто показываем статус
   console.log('  покупка aura после трат:', poor.status);
 
+  // Новые траты и VIP-магазин: сервер проверяет цены, лимиты и уровень.
+  const richUpgrades = {
+    hp: 1, stamina: 0, crit: 0, gold: 0, aura: 0,
+    mana: 0, armor: 0, regen: 0, xp: 0, critdmg: 0, swift: 0,
+    vipWings: 0, vipCrown: 0, vipPet: 0, vipAura: 0, vipBlade: 0
+  };
+  const richSave = Object.assign({}, save, {
+    v: 5, level: 6, gold: 5000, upgrades: richUpgrades,
+    sideQuests: { goblins: 12, archers: 6, level: 5 }
+  });
+  await post('/api/save', { save: richSave }, tokenA);
+  const vipBlade = await post('/api/purchase', { id: 'vipBlade' }, tokenA);
+  const manaBuy = await post('/api/purchase', { id: 'mana' }, tokenA);
+  const potionPack = await post('/api/purchase', { id: 'potion5' }, tokenA);
+  const elixir = await post('/api/purchase', { id: 'vipElixir' }, tokenA);
+  console.log('✓ VIP/траты: клинок =', vipBlade.upgrades.vipBlade, '| мана =', manaBuy.upgrades.mana,
+    '| зелья =', potionPack.save.potions, '| эликсир =', elixir.reward.text,
+    '| золото =', elixir.gold);
+  if (vipBlade.upgrades.vipBlade !== 1 || manaBuy.upgrades.mana !== 1 || elixir.gold !== 5000 - 1400 - 110 - 100 - 90) {
+    throw new Error('Некорректная серверная покупка VIP/трат');
+  }
+  await post('/api/save', { save: Object.assign({}, richSave, { level: 1 }) }, tokenA);
+  const locked = await fetch(BASE + '/api/purchase', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokenA },
+    body: JSON.stringify({ id: 'vipPet' })
+  });
+  if (locked.status !== 400) throw new Error('VIP-товар доступен без нужного уровня');
+  console.log('✓ VIP-уровень проверен:', locked.status);
+  await post('/api/save', { save: richSave }, tokenA);
+
   const reg2 = await post('/api/register', { username: u2, password: pass, displayName: 'Тестер Два' });
   const token2 = reg2.token;
   console.log('✓ второй игрок:', reg2.user.username);

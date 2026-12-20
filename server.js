@@ -216,8 +216,37 @@ const SPEND_CATALOG = {
   respec:   { price: 150, max: 999 },
   teleport: { price: 30,  max: 999 },
   lucky:    { price: 60,  max: 999 },
-  aura:     { price: 300, max: 1 }
+  aura:     { price: 300, max: 1 },
+  mana:     { price: 110, max: 10 },
+  armor:    { price: 150, max: 8 },
+  regen:    { price: 200, max: 5 },
+  xp:       { price: 220, max: 5 },
+  critdmg:  { price: 160, max: 5 },
+  swift:    { price: 170, max: 5 },
+  potion5:  { price: 100, max: 999 },
+  vipWings:  { price: 650,  max: 1, minLevel: 3 },
+  vipCrown:  { price: 550,  max: 1, minLevel: 2 },
+  vipPet:    { price: 800,  max: 1, minLevel: 4 },
+  vipAura:   { price: 950,  max: 1, minLevel: 5 },
+  vipBlade:  { price: 1400, max: 1, minLevel: 6 },
+  vipElixir: { price: 90,   max: 999, minLevel: 2 }
 };
+const UPGRADE_IDS = new Set([
+  'hp', 'stamina', 'crit', 'gold', 'aura',
+  'mana', 'armor', 'regen', 'xp', 'critdmg', 'swift',
+  'vipWings', 'vipCrown', 'vipPet', 'vipAura', 'vipBlade'
+]);
+
+function recalcSaveStats(save) {
+  const level = Number(save.level) || 1;
+  const up = save.upgrades && typeof save.upgrades === 'object' ? save.upgrades : {};
+  save.maxHp = 100 + (level - 1) * 13 + ((Number(save.str) || 10) - 10) * 12 + (Number(up.hp) || 0) * 20;
+  save.maxMp = 60 + (level - 1) * 7 + ((Number(save.int) || 10) - 10) * 8 + (Number(up.mana) || 0) * 15;
+  save.maxStamina = 100 + (Number(up.stamina) || 0) * 15;
+  save.hp = Math.min(Number(save.hp) || save.maxHp, save.maxHp);
+  save.mp = Math.min(Number(save.mp) || save.maxMp, save.maxMp);
+  save.stamina = Math.min(Number(save.stamina) || save.maxStamina, save.maxStamina);
+}
 
 function applyPurchase(save, id) {
   const item = SPEND_CATALOG[id];
@@ -226,22 +255,36 @@ function applyPurchase(save, id) {
   save.upgrades = save.upgrades && typeof save.upgrades === 'object' ? save.upgrades : {};
   const bought = Number(save.upgrades[id]) || 0;
   if (bought >= item.max) return { error: 'Лимит покупок исчерпан' };
+  if (item.minLevel && (Number(save.level) || 1) < item.minLevel) {
+    return { error: 'Нужен ' + item.minLevel + ' уровень' };
+  }
   const gold = Number(save.gold) || 0;
   if (gold < item.price) return { error: 'Не хватает золота' };
 
   const reward = { gold: 0, potions: 0, text: '' };
-  if (id === 'potion') {
-    save.potions = (Number(save.potions) || 0) + 1;
-    reward.text = 'Зелье добавлено в инвентарь';
+  if (id === 'potion' || id === 'potion5' || id === 'vipElixir') {
+    const amount = id === 'potion5' ? 5 : (id === 'vipElixir' ? 2 : 1);
+    save.potions = (Number(save.potions) || 0) + amount;
+    if (id === 'vipElixir') {
+      recalcSaveStats(save);
+      save.hp = save.maxHp;
+      save.mp = save.maxMp;
+      save.stamina = save.maxStamina;
+      reward.text = 'Эликсир титана: +2 зелья, силы восстановлены';
+    } else {
+      reward.text = id === 'potion5' ? 'Пачка из 5 зелий добавлена' : 'Зелье добавлено в инвентарь';
+    }
   } else if (id === 'heal') {
-    save.hp = Number(save.maxHp) || 100;
-    save.mp = Number(save.maxMp) || 60;
-    save.stamina = Number(save.maxStamina) || 100;
+    recalcSaveStats(save);
+    save.hp = save.maxHp;
+    save.mp = save.maxMp;
+    save.stamina = save.maxStamina;
     reward.text = 'Здоровье, мана и выносливость восстановлены';
-  } else if (id === 'hp' || id === 'stamina' || id === 'crit' || id === 'gold' || id === 'aura') {
+  } else if (UPGRADE_IDS.has(id)) {
     save.upgrades[id] = bought + 1;
     if (id === 'aura') save.aura = true;
-    reward.text = 'Улучшение приобретено';
+    recalcSaveStats(save);
+    reward.text = id.indexOf('vip') === 0 ? 'VIP-награда открыта' : 'Улучшение приобретено';
   } else if (id === 'respec') {
     const str = Number(save.str) || 10;
     const agi = Number(save.agi) || 8;
@@ -252,11 +295,7 @@ function applyPurchase(save, id) {
     save.str = 10;
     save.agi = 8;
     save.int = 10;
-    save.maxHp = 100 + ((Number(save.level) || 1) - 1) * 13 + (Number(save.upgrades.hp) || 0) * 20;
-    save.maxMp = 60 + ((Number(save.level) || 1) - 1) * 7;
-    save.maxStamina = 100 + (Number(save.upgrades.stamina) || 0) * 15;
-    save.hp = Math.min(Number(save.hp) || save.maxHp, save.maxHp);
-    save.mp = Math.min(Number(save.mp) || save.maxMp, save.maxMp);
+    recalcSaveStats(save);
     reward.text = 'Навыки сброшены: +' + spent + ' очков';
   } else if (id === 'teleport') {
     save.x = VILLAGE.x;
@@ -312,7 +351,7 @@ function defaultState() {
     x: 0, z: 12, y: 0, rot: Math.PI,
     hp: 100, maxHp: 100, level: 1,
     weapon: 'sword', armor: 'cloak',
-    aura: false, moving: false
+    aura: false, vip: false, moving: false
   };
 }
 
@@ -358,6 +397,7 @@ function sanitizeState(raw) {
     weapon,
     armor,
     aura: !!s.aura,
+    vip: !!s.vip,
     moving: !!s.moving
   };
 }

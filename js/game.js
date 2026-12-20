@@ -1223,6 +1223,59 @@
       auraGroup.visible = false;
       scene.add(auraGroup);
 
+      // VIP-косметика: крылья, корона, клинок и дух-спутник.
+      var vipGold = new THREE.MeshStandardMaterial({
+        color: 0xe8c272, emissive: 0xa06618, emissiveIntensity: 1.4, metalness: 0.8, roughness: 0.28
+      });
+      var vipGem = new THREE.MeshStandardMaterial({
+        color: 0xb7f3ff, emissive: 0x4bb8ff, emissiveIntensity: 2.4, roughness: 0.15
+      });
+      var vipWings = new THREE.Group();
+      for (var ws = -1; ws <= 1; ws += 2) {
+        var wing = new THREE.Group();
+        wing.position.set(ws * 0.36, 1.55, -0.42);
+        for (var wf = 0; wf < 5; wf++) {
+          var feather = mesh(new THREE.ConeGeometry(0.09 + wf * 0.012, 1.05 + wf * 0.14, 4), vipGold, false);
+          feather.position.set(ws * (0.12 + wf * 0.12), 0.14 - wf * 0.09, -wf * 0.05);
+          feather.rotation.z = ws * (0.95 + wf * 0.13);
+          feather.rotation.x = -0.25;
+          wing.add(feather);
+        }
+        vipWings.add(wing);
+      }
+      vipWings.visible = false;
+      heroGroup.add(vipWings);
+
+      var vipCrown = new THREE.Group();
+      var crownBand = mesh(new THREE.TorusGeometry(0.25, 0.035, 6, 16), vipGold);
+      crownBand.rotation.x = Math.PI / 2; vipCrown.add(crownBand);
+      for (var ci = 0; ci < 6; ci++) {
+        var ca = (ci / 6) * TAU;
+        var spike = mesh(new THREE.ConeGeometry(0.045, 0.19, 4), vipGold);
+        spike.position.set(Math.cos(ca) * 0.24, 0.11, Math.sin(ca) * 0.24);
+        vipCrown.add(spike);
+      }
+      var crownGem = mesh(new THREE.OctahedronGeometry(0.075, 0), vipGem);
+      crownGem.position.set(0, 0.14, 0.25); vipCrown.add(crownGem);
+      vipCrown.position.y = 2.43; vipCrown.visible = false;
+      heroGroup.add(vipCrown);
+
+      var vipBladeGlow = mesh(new THREE.BoxGeometry(0.15, 1.2, 0.065), new THREE.MeshStandardMaterial({
+        color: 0xffe0a0, emissive: 0xffa32c, emissiveIntensity: 2.6, metalness: 0.5, roughness: 0.2
+      }), false);
+      vipBladeGlow.position.set(0, -0.65, 0); vipBladeGlow.visible = false;
+      heroVis.parts.sword.add(vipBladeGlow);
+
+      var vipPet = new THREE.Group();
+      var petCore = mesh(new THREE.IcosahedronGeometry(0.2, 1), vipGem, false);
+      vipPet.add(petCore);
+      var petRing = mesh(new THREE.TorusGeometry(0.32, 0.025, 5, 18), vipGold, false);
+      petRing.rotation.x = 0.7; vipPet.add(petRing);
+      var petLight = new THREE.PointLight(0x7fd4ff, 1.5, 8, 2);
+      vipPet.add(petLight);
+      vipPet.visible = false;
+      scene.add(vipPet);
+
       // ------------------------------------------------------------------
       // Другие игроки (WebSocket)
       // ------------------------------------------------------------------
@@ -1253,6 +1306,7 @@
 
       function makeRemoteAvatar(info) {
         var g = new THREE.Group();
+        var s = info.state || {};
         var col = new THREE.Color(info.color || '#6be4ff');
         var cloth = new THREE.MeshStandardMaterial({ color: col, roughness: 0.85, metalness: 0.1 });
         var dark = new THREE.MeshStandardMaterial({ color: 0x263443, roughness: 0.7 });
@@ -1269,7 +1323,7 @@
           color: col, emissive: col, emissiveIntensity: 1.8, roughness: 0.2
         }));
         emblem.position.set(0, 1.55, 0.3); g.add(emblem);
-        var tag = makeNameTag(info.name, info.color);
+        var tag = makeNameTag((s.vip ? '♛ ' : '') + info.name, info.color);
         tag.position.y = 2.72; g.add(tag);
         var barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.1),
           new THREE.MeshBasicMaterial({ color: 0x140a0d, transparent: true, opacity: 0.85, depthTest: false }));
@@ -1278,7 +1332,6 @@
           new THREE.MeshBasicMaterial({ color: 0x6fe3a0, depthTest: false }));
         bar.position.set(0, 2.52, 0.012); g.add(bar);
 
-        var s = info.state || {};
         var sx = Number(s.x) || 0, sz = Number(s.z) || 12;
         g.position.set(sx, Number(s.y) || groundY(sx, sz), sz);
         g.rotation.y = Number(s.rot) || Math.PI;
@@ -1369,6 +1422,38 @@
       var camTarget = new THREE.Vector3();
       var menuYaw = 0;
 
+      // Все постоянные улучшения (обычные и VIP) хранятся в одном блоке.
+      var UPGRADE_KEYS = [
+        'hp', 'stamina', 'crit', 'gold', 'aura',
+        'mana', 'armor', 'regen', 'xp', 'critdmg', 'swift',
+        'vipWings', 'vipCrown', 'vipPet', 'vipAura', 'vipBlade'
+      ];
+      var FLAG_UPGRADES = {
+        aura: 1, vipWings: 1, vipCrown: 1, vipPet: 1, vipAura: 1, vipBlade: 1
+      };
+      function defaultUpgrades() {
+        var u = {};
+        for (var i = 0; i < UPGRADE_KEYS.length; i++) u[UPGRADE_KEYS[i]] = 0;
+        return u;
+      }
+
+      // Дополнительные задания — выполняются параллельно с основным сюжетом.
+      var SIDE_QUESTS = [
+        { id: 'goblins',   name: 'Гоблинская засада',   goal: 12, desc: 'Уничтожьте 12 гоблинов любого вида.',            reward: { gold: 120, xp: 60,  potions: 1 }, minLevel: 1 },
+        { id: 'archers',   name: 'Меткие цели',         goal: 6,  desc: 'Победите 6 гоблинов-лучников.',                 reward: { gold: 140, xp: 80 },              minLevel: 1 },
+        { id: 'shamans',   name: 'Разрушить чары',      goal: 3,  desc: 'Победите 3 гоблинов-шаманов.',                  reward: { gold: 180, xp: 100, potions: 2 }, minLevel: 2 },
+        { id: 'skeletons', name: 'Кости на песке',      goal: 10, desc: 'Уничтожьте 10 скелетов.',                       reward: { gold: 150, xp: 90 },              minLevel: 2 },
+        { id: 'orcs',      name: 'Гроза берсерков',     goal: 3,  desc: 'Победите 3 орков-берсерков.',                   reward: { gold: 260, xp: 140, potions: 2 }, minLevel: 4 },
+        { id: 'chests',    name: 'Искатель сокровищ',   goal: 5,  desc: 'Откройте 5 сундуков на карте.',                 reward: { gold: 180, xp: 70 },              minLevel: 1 },
+        { id: 'dungeons',  name: 'Глубины забытого стража', goal: 1, desc: 'Заберите награду из катакомб на западе.',    reward: { gold: 250, xp: 160 },             minLevel: 3 },
+        { id: 'level',     name: 'Восхождение',         goal: 5,  desc: 'Достигните 5 уровня.',                           reward: { gold: 200, potions: 3 },          minLevel: 1 }
+      ];
+      function defaultQuests() {
+        var q = {};
+        for (var i = 0; i < SIDE_QUESTS.length; i++) q[SIDE_QUESTS[i].id] = 0;
+        return q;
+      }
+
       var player = {
         pos: new THREE.Vector3(0, groundY(0, 12), 12),
         vel: new THREE.Vector3(),
@@ -1379,7 +1464,8 @@
         attackCd: 0, spellCd: 0, dodgeCd: 0, invuln: 0, attackAnim: 0,
         dodgeT: 0, dodgeDir: new THREE.Vector3(),
         kills: 0, crits: 0, spells: 0, deaths: 0,
-        upgrades: { hp: 0, stamina: 0, crit: 0, gold: 0, aura: 0 },
+        upgrades: defaultUpgrades(),
+        quests: defaultQuests(),
         aura: false
       };
 
@@ -1418,8 +1504,25 @@
         { id: 'respec',   icon: '🔄', name: 'Сброс навыков',    price: 150, max: 999, kind: 'respec',   desc: 'Вернуть все вложенные очки' },
         { id: 'teleport', icon: '🌀', name: 'Портальный камень', price: 30,  max: 999, kind: 'teleport', desc: 'Телепорт в деревню Эмберхолм' },
         { id: 'lucky',    icon: '🎁', name: 'Сундук удачи',     price: 60,  max: 999, kind: 'lucky',    desc: 'Случайно: золото или зелье' },
-        { id: 'aura',     icon: '🔥', name: 'Аура пепла',       price: 300, max: 1,   kind: 'aura',     desc: 'Огненная аура вокруг героя' }
+        { id: 'aura',     icon: '🔥', name: 'Аура пепла',       price: 300, max: 1,   kind: 'aura',     desc: 'Огненная аура вокруг героя' },
+        { id: 'mana',     icon: '💧', name: 'Источник маны',    price: 110, max: 10,  kind: 'upgrade',  desc: '+15 к максимальной мане' },
+        { id: 'armor',    icon: '🛡', name: 'Закалка',           price: 150, max: 8,   kind: 'upgrade',  desc: '+2 к защите (всегда)' },
+        { id: 'regen',    icon: '🌿', name: 'Сердце леса',      price: 200, max: 5,   kind: 'upgrade',  desc: '+1,5 HP/с и +0,5 MP/с регенерации' },
+        { id: 'xp',       icon: '📜', name: 'Книга опыта',      price: 220, max: 5,   kind: 'upgrade',  desc: '+10% получаемого опыта' },
+        { id: 'critdmg',  icon: '💥', name: 'Острие судьбы',    price: 160, max: 5,   kind: 'upgrade',  desc: '+25% урона критических ударов' },
+        { id: 'swift',    icon: '🌀', name: 'Шаг ветра',        price: 170, max: 5,   kind: 'upgrade',  desc: '+8% скорости передвижения' },
+        { id: 'potion5',  icon: '⚗', name: 'Пачка зелий',      price: 100, max: 999, kind: 'bundle',   desc: 'Сразу 5 зелий по скидке' }
       ];
+      // VIP-магазин: редкие косметические награды и эликсры за игровое золото.
+      var VIP_ITEMS = [
+        { id: 'vipWings',  icon: '🕊', name: 'Крылья зари',        price: 650,  max: 1,   kind: 'upgrade', minLevel: 3, vip: true, desc: 'Светящиеся крылья за спиной' },
+        { id: 'vipCrown',  icon: '👑', name: 'Корона избранного',  price: 550,  max: 1,   kind: 'upgrade', minLevel: 2, vip: true, desc: 'Золотая корона с самоцветом' },
+        { id: 'vipPet',    icon: '🔮', name: 'Дух-спутник Искра',  price: 800,  max: 1,   kind: 'upgrade', minLevel: 4, vip: true, desc: 'Летающий огонёк следует за вами' },
+        { id: 'vipAura',   icon: '✨', name: 'Золотая аура',       price: 950,  max: 1,   kind: 'upgrade', minLevel: 5, vip: true, desc: 'Всегда горящая аура избранного' },
+        { id: 'vipBlade',  icon: '⚔', name: 'Клинок Эмберфолла',  price: 1400, max: 1,   kind: 'upgrade', minLevel: 6, vip: true, desc: '+25% урона ближнего боя и золотое свечение' },
+        { id: 'vipElixir', icon: '🧪', name: 'Эликсир титана',     price: 90,   max: 999, kind: 'elixir', minLevel: 2, vip: true, desc: '2 зелья и полное восстановление сил' }
+      ];
+      var ALL_SPEND_ITEMS = SPEND_ITEMS.concat(VIP_ITEMS);
       function defaultGear() {
         return {
           owned: { sword: true, greatsword: false, staff: false, bow: false,
@@ -1431,19 +1534,18 @@
       function currentWeapon() { return WEAPONS[gear.weapon] || WEAPONS.sword; }
 
       function ensureUpgrades() {
-        if (!player.upgrades || typeof player.upgrades !== 'object') {
-          player.upgrades = { hp: 0, stamina: 0, crit: 0, gold: 0, aura: 0 };
+        if (!player.upgrades || typeof player.upgrades !== 'object') player.upgrades = defaultUpgrades();
+        for (var i = 0; i < UPGRADE_KEYS.length; i++) {
+          var k = UPGRADE_KEYS[i];
+          player.upgrades[k] = Math.max(0, Math.floor(Number(player.upgrades[k]) || 0));
+          if (FLAG_UPGRADES[k]) player.upgrades[k] = Math.min(1, player.upgrades[k]);
         }
-        var keys = ['hp', 'stamina', 'crit', 'gold', 'aura'];
-        for (var i = 0; i < keys.length; i++) {
-          player.upgrades[keys[i]] = Math.max(0, Math.floor(Number(player.upgrades[keys[i]]) || 0));
-        }
-        player.upgrades.aura = Math.min(1, player.upgrades.aura);
+        if (!player.quests || typeof player.quests !== 'object') player.quests = defaultQuests();
       }
       function recalcStats(full) {
         ensureUpgrades();
         player.maxHp = 100 + (player.level - 1) * 13 + (player.str - 10) * 12 + player.upgrades.hp * 20;
-        player.maxMp = 60 + (player.level - 1) * 7 + (player.int - 10) * 8;
+        player.maxMp = 60 + (player.level - 1) * 7 + (player.int - 10) * 8 + player.upgrades.mana * 15;
         player.maxStamina = 100 + player.upgrades.stamina * 15;
         if (full) {
           player.hp = player.maxHp;
@@ -1458,8 +1560,14 @@
       function critChance() {
         return 0.07 + player.agi * 0.007 + (player.upgrades.crit || 0) * 0.01;
       }
+      function critMultiplier(kind) {
+        return (kind === 'spell' ? 1.7 : 2) + (player.upgrades.critdmg || 0) * 0.25;
+      }
       function goldMultiplier() {
         return 1 + (player.upgrades.gold || 0) * 0.1;
+      }
+      function xpMultiplier() {
+        return 1 + (player.upgrades.xp || 0) * 0.1;
       }
 
       var quest = { stage: 0, guardKills: 0, goal: 8, bossKills: 0, bossGoal: BOSS_DEFS.length };
@@ -1940,6 +2048,11 @@
         e.bar.visible = false;
         player.kills++;
         gainXp(e.xp);
+        if (e.type === 'goblin' || e.type === 'goblin_archer' || e.type === 'goblin_shaman') trackQuest('goblins', 1);
+        if (e.type === 'goblin_archer') trackQuest('archers', 1);
+        if (e.type === 'goblin_shaman') trackQuest('shamans', 1);
+        if (e.type === 'skeleton') trackQuest('skeletons', 1);
+        if (e.type === 'orc') trackQuest('orcs', 1);
         var earned = Math.max(1, Math.round(e.gold * goldMultiplier()));
         player.gold += earned;
         if (Math.random() < (e.boss ? 1 : 0.13)) player.potions++;
@@ -1983,6 +2096,34 @@
         updateQuestUI();
       }
 
+      function findSideQuest(id) {
+        for (var i = 0; i < SIDE_QUESTS.length; i++) if (SIDE_QUESTS[i].id === id) return SIDE_QUESTS[i];
+        return null;
+      }
+      function setQuestProgress(id, value) {
+        var q = findSideQuest(id);
+        if (!q || player.level < q.minLevel) return;
+        var prev = Number(player.quests[id]) || 0;
+        if (prev >= q.goal) return;
+        var next = Math.min(q.goal, Math.max(prev, Math.floor(value)));
+        if (next === prev) return;
+        player.quests[id] = next;
+        if (next >= q.goal) {
+          var r = q.reward;
+          player.gold += r.gold || 0;
+          player.potions += r.potions || 0;
+          if (r.xp) gainXp(r.xp);
+          toast('Задание выполнено: ' + q.name + ' · +' + (r.gold || 0) + ' зол.', 'gold');
+          ringEffect(player.pos, 0xe7c37a, 3.2);
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.6, player.pos.z), 0xe7c37a, 24, 4, 0.9, 0.1);
+          sound.level();
+        }
+        updateQuestUI();
+      }
+      function trackQuest(id, amount) {
+        setQuestProgress(id, (Number(player.quests[id]) || 0) + (amount || 1));
+      }
+
       function damageEnemy(e, amount, crit, kind) {
         if (e.dead) return;
         e.hp -= amount;
@@ -1996,13 +2137,14 @@
       }
 
       function gainXp(amount) {
-        player.xp += amount;
+        player.xp += Math.max(0, amount * xpMultiplier());
         while (player.xp >= player.xpNext) {
           player.xp -= player.xpNext;
           player.level++;
           player.xpNext = Math.round(player.xpNext * 1.32 + 24);
           player.skillPoints++;
           recalcStats(true);
+          setQuestProgress('level', player.level);
           toast('Уровень ' + player.level + '! +1 очко навыка', 'gold');
           burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.5, player.pos.z), 0xe7c37a, 30, 5, 1, 0.1);
           sound.level();
@@ -2032,10 +2174,11 @@
 
       function eDefense() {
         var armor = ARMORS[gear.armor] || ARMORS.cloak;
-        return 2 + Math.floor(player.level * 0.8) + armor.def;
+        return 2 + Math.floor(player.level * 0.8) + armor.def + (player.upgrades.armor || 0) * 2;
       }
       function meleeDamage() {
-        return Math.round((9 + player.str * 1.7 + player.level * 2.2) * currentWeapon().dmg);
+        var blade = (player.upgrades.vipBlade || 0) > 0 ? 1.25 : 1;
+        return Math.round((9 + player.str * 1.7 + player.level * 2.2) * currentWeapon().dmg * blade);
       }
       function spellDamage() {
         return Math.round((14 + player.int * 2.0 + player.level * 1.5) *
@@ -2095,7 +2238,7 @@
           to.normalize();
           if (to.dot(dir) < 0.05) continue;
           var crit = Math.random() < critChance();
-          damageEnemy(e, meleeDamage() * (crit ? 2 : 1), crit, 'melee');
+          damageEnemy(e, meleeDamage() * (crit ? critMultiplier('melee') : 1), crit, 'melee');
           hitAny = true;
         }
         if (hitAny) shake = Math.max(shake, 0.18);
@@ -2164,9 +2307,11 @@
           var potionFound = Math.random() < 0.65;
           player.gold += g;
           if (potionFound) player.potions++;
+          trackQuest('chests', 1);
           if (best.dungeon) {
             var di = DUNGEONS.indexOf(best.dungeon);
             if (di >= 0) dungeonCleared[di] = true;
+            trackQuest('dungeons', 1);
             toast('Награда подземелья: +' + g + ' золота!', 'gold');
           } else {
             toast('Сундук: +' + g + ' золота' + (potionFound ? ' и зелье' : ''), 'gold');
@@ -2202,7 +2347,7 @@
         moveVec.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, s);
         if (moveVec.lengthSq() > 0.01) moveVec.normalize();
 
-        var speed = 5.4 + (player.agi - 8) * 0.12;
+        var speed = (5.4 + (player.agi - 8) * 0.12) * (1 + (player.upgrades.swift || 0) * 0.08);
         if (player.dodgeT > 0) {
           player.dodgeT -= dt;
           player.vel.copy(player.dodgeDir).multiplyScalar(17 + (player.agi - 8) * 0.4);
@@ -2224,13 +2369,33 @@
         heroGroup.position.copy(player.pos);
         heroGroup.rotation.y = player.yaw;
 
-        auraGroup.visible = !!(player.aura && player.upgrades.aura > 0);
+        var hasVipAura = (player.upgrades.vipAura || 0) > 0;
+        auraGroup.visible = hasVipAura || !!(player.aura && player.upgrades.aura > 0);
         if (auraGroup.visible) {
           auraGroup.position.copy(player.pos);
+          auraRing.material.color.setHex(hasVipAura ? 0xffd76c : 0xff8a3c);
+          auraPoints.material.color.setHex(hasVipAura ? 0xffe3a0 : 0xffb36c);
+          auraLight.color.setHex(hasVipAura ? 0xffb733 : 0xff7a3c);
           auraRing.rotation.z += dt * 1.1;
           auraPoints.rotation.y -= dt * 0.9;
           auraRing.material.opacity = 0.55 + Math.sin(time * 3) * 0.16;
           auraLight.intensity = 1.35 + Math.sin(time * 4) * 0.35;
+        }
+        vipWings.visible = (player.upgrades.vipWings || 0) > 0;
+        vipCrown.visible = (player.upgrades.vipCrown || 0) > 0;
+        vipBladeGlow.visible = (player.upgrades.vipBlade || 0) > 0;
+        if (vipWings.visible) vipWings.rotation.z = Math.sin(time * 2.4) * 0.055;
+        vipPet.visible = (player.upgrades.vipPet || 0) > 0;
+        if (vipPet.visible) {
+          var petTarget = new THREE.Vector3(
+            player.pos.x - Math.sin(player.yaw) * 1.2 + Math.cos(time * 1.7) * 0.35,
+            player.pos.y + 2.1 + Math.sin(time * 3) * 0.18,
+            player.pos.z - Math.cos(player.yaw) * 1.2 + Math.sin(time * 1.7) * 0.35
+          );
+          vipPet.position.lerp(petTarget, 1 - Math.exp(-4 * dt));
+          vipPet.rotation.y += dt * 1.3;
+          petRing.rotation.z += dt * 2;
+          petLight.intensity = 1.3 + Math.sin(time * 5) * 0.35;
         }
 
         // Анимация конечностей
@@ -2260,9 +2425,11 @@
         player.dodgeCd = Math.max(0, player.dodgeCd - dt);
         player.invuln = Math.max(0, player.invuln - dt);
         player.stamina = Math.min(player.maxStamina, player.stamina + (player.dodgeT > 0 ? 0 : 17 * dt));
-        player.mp = Math.min(player.maxMp, player.mp + 3.2 * dt);
+        player.mp = Math.min(player.maxMp, player.mp + (3.2 + (player.upgrades.regen || 0) * 0.5) * dt);
 
-        if (player.hp < player.maxHp && time % 4 < dt) player.hp = Math.min(player.maxHp, player.hp + 1.5);
+        if (player.hp < player.maxHp) {
+          player.hp = Math.min(player.maxHp, player.hp + 0.375 * dt + (player.upgrades.regen || 0) * 1.5 * dt);
+        }
       }
 
       function updateEnemies(dt) {
@@ -2505,7 +2672,7 @@
               var d = Math.hypot(p.mesh.position.x - e.pos.x, p.mesh.position.z - e.pos.z, dy * 0.6);
               if (d < radius) {
                 var crit = Math.random() < 0.05 + player.agi * 0.005;
-                damageEnemy(e, p.dmg * (crit ? 1.7 : 1), crit, 'spell');
+                damageEnemy(e, p.dmg * (crit ? critMultiplier('spell') : 1), crit, 'spell');
                 ringEffect(new THREE.Vector3(p.mesh.position.x, e.pos.y + 0.1, p.mesh.position.z), 0x8de8ff, 1.4);
                 hit = true;
                 break;
@@ -2707,6 +2874,24 @@
         $('jQuest2').className = 'journalEntry' + (quest.stage > 1 ? ' done' : '');
         $('jQuest2Count').textContent = quest.stage === 1 ? '(' + quest.bossKills + '/' + quest.bossGoal + ')' : '';
         $('jDungeonCount').textContent = dungeonCleared[0] ? '(зачищено)' : '(mini-босс жив)';
+
+        // Дополнительные задания: прогресс и награды в журнале.
+        var sideHtml = '', nextText = '';
+        for (var i = 0; i < SIDE_QUESTS.length; i++) {
+          var sq = SIDE_QUESTS[i];
+          if (player.level < sq.minLevel) continue;
+          var count = Math.min(sq.goal, Number(player.quests[sq.id]) || 0);
+          var done = count >= sq.goal;
+          var rewardText = '+' + sq.reward.gold + ' зол.' + (sq.reward.xp ? ', +' + sq.reward.xp + ' XP' : '') +
+            (sq.reward.potions ? ', ' + sq.reward.potions + ' зелье' : '');
+          sideHtml += '<div class="journalEntry' + (done ? ' done' : '') + '"><b>' + sq.name +
+            '</b> · ' + count + '/' + sq.goal + '<br>' + sq.desc + '<br><small>Награда: ' + rewardText + '</small></div>';
+          if (!done && !nextText) nextText = 'Доп. задание: ' + sq.name + ' · ' + count + '/' + sq.goal;
+        }
+        var sideList = $('sideQuestList');
+        if (sideList) sideList.innerHTML = sideHtml || '<div class="journalEntry done">Пока нет доступных заданий.</div>';
+        var sideLine = $('sideQuestLine');
+        if (sideLine) sideLine.textContent = nextText || 'Все дополнительные задания выполнены!';
       }
       function updateHUD() {
         setBar('hpFill', player.hp, player.maxHp, 'hpText');
@@ -2791,22 +2976,61 @@
         $('iArmorDef').textContent = (ARMORS[gear.armor] || {}).def || 0;
       }
 
+      function renderSpendCards(items, grid) {
+        if (!grid) return;
+        var html = '';
+        for (var i = 0; i < items.length; i++) {
+          var sp = items[i];
+          var count = Number(player.upgrades[sp.id]) || 0;
+          var isUpgrade = sp.kind === 'upgrade';
+          var locked = !!sp.minLevel && player.level < sp.minLevel;
+          var maxed = isUpgrade && sp.id !== 'aura' && count >= sp.max;
+          var stateText;
+          if (locked) stateText = 'Нужен ' + sp.minLevel + ' уровень';
+          else if (sp.id === 'aura' && count > 0) stateText = player.aura ? 'Включена' : 'Выключена';
+          else if (isUpgrade) stateText = sp.max === 1 ? (count > 0 ? 'Открыто' : 'Не открыто') : ('Куплено ' + count + ' / ' + sp.max);
+          else if (sp.id === 'respec') {
+            var spent = spentSkillPoints();
+            stateText = spent > 0 ? 'Вложено ' + spent + ' очков' : 'Нет вложенных очков';
+          } else if (sp.id === 'teleport') stateText = activeDungeon ? 'Недоступно в подземелье' : 'Мгновенно';
+          else stateText = 'Доступно';
+          var btnText = locked ? ('Уровень ' + sp.minLevel) :
+            (sp.id === 'aura' && count > 0 ? (player.aura ? 'Выключить' : 'Включить') :
+              (maxed ? 'Максимум' : ('Купить ' + sp.price)));
+          var disabled = locked || maxed ||
+            (sp.id === 'respec' && spentSkillPoints() <= 0) ||
+            (sp.id === 'teleport' && !!activeDungeon);
+          html += '<div class="shopCard' + (sp.vip ? ' vip' : '') + (count > 0 ? ' owned' : '') + '">' +
+            '<div class="top"><span class="ico">' + sp.icon + '</span><b>' + sp.name + '</b></div>' +
+            '<small>' + sp.desc + '</small>' +
+            '<div class="buy"><span class="price">' + (count > 0 && isUpgrade ? stateText : sp.price + ' зол.') + '</span>' +
+            '<button class="btn small" data-spend="' + sp.id + '" ' + (disabled ? 'disabled' : '') + '>' + btnText + '</button></div>' +
+            '<div style="font-size:10px;color:var(--muted);margin-top:4px">' + stateText + '</div>' +
+            '</div>';
+        }
+        grid.innerHTML = html;
+      }
+
       function updateShopPanel() {
         var gearGrid = $('shopGrid');
         var spendGrid = $('shopSpend');
         if (!gearGrid || !spendGrid) return;
+        var vipGrid = $('shopVip');
         var tabs = document.querySelectorAll('[data-shoptab]');
         for (var t = 0; t < tabs.length; t++) {
           tabs[t].classList.toggle('selected', tabs[t].getAttribute('data-shoptab') === shopTab);
         }
         gearGrid.classList.toggle('hidden', shopTab !== 'gear');
         spendGrid.classList.toggle('hidden', shopTab !== 'spend');
+        if (vipGrid) vipGrid.classList.toggle('hidden', shopTab !== 'vip');
         $('shopHeadText').textContent = shopTab === 'gear'
           ? 'Оружие и броня · экипируется сразу после покупки'
-          : 'Зелья, постоянные улучшения и разовые услуги';
+          : (shopTab === 'vip' ? '♛ VIP-магазин · редкие награды за золото' : 'Зелья, постоянные улучшения и разовые услуги');
         $('shopHint').textContent = shopTab === 'gear'
           ? 'Меч — ближний бой, посох — заряд без маны, лук — стрельба на расстоянии.'
-          : 'Улучшения покупаются навсегда. «Сундук удачи» может вернуть больше, чем стоит.';
+          : (shopTab === 'vip'
+            ? 'VIP-награды покупаются навсегда и сохраняются в облаке. Крылья и корона видны другим игрокам.'
+            : 'Улучшения покупаются навсегда. «Сундук удачи» может вернуть больше, чем стоит.');
 
         if (shopTab === 'gear') {
           var html = '';
@@ -2826,35 +3050,10 @@
               '</div>';
           }
           gearGrid.innerHTML = html;
+        } else if (shopTab === 'vip') {
+          renderSpendCards(VIP_ITEMS, vipGrid);
         } else {
-          var spendHtml = '';
-          for (var j = 0; j < SPEND_ITEMS.length; j++) {
-            var sp = SPEND_ITEMS[j];
-            var count = sp.id === 'aura' ? (player.upgrades.aura || 0) : (player.upgrades[sp.id] || 0);
-            var maxed = sp.id !== 'aura' && sp.id !== 'respec' && sp.id !== 'heal' && sp.id !== 'teleport' && sp.id !== 'lucky' && sp.id !== 'potion' && count >= sp.max;
-            var stateText;
-            if (sp.id === 'aura' && count > 0) stateText = player.aura ? 'Включена' : 'Выключена';
-            else if (sp.kind === 'upgrade') stateText = 'Куплено ' + count + ' / ' + sp.max;
-            else if (sp.id === 'respec') {
-              var spent = (player.str - 10) + (player.agi - 8) + (player.int - 10);
-              stateText = spent > 0 ? 'Вложено ' + spent + ' очков' : 'Нет вложенных очков';
-            } else if (sp.id === 'teleport') stateText = activeDungeon ? 'Недоступно в подземелье' : 'Мгновенно';
-            else stateText = 'Доступно';
-            var btnText = sp.id === 'aura' && count > 0
-              ? (player.aura ? 'Выключить' : 'Включить')
-              : (maxed ? 'Максимум' : ('Купить ' + sp.price));
-            var disabled = maxed ||
-              (sp.id === 'respec' && ((player.str - 10) + (player.agi - 8) + (player.int - 10) <= 0)) ||
-              (sp.id === 'teleport' && !!activeDungeon);
-            spendHtml += '<div class="shopCard' + (count > 0 ? ' owned' : '') + '">' +
-              '<div class="top"><span class="ico">' + sp.icon + '</span><b>' + sp.name + '</b></div>' +
-              '<small>' + sp.desc + '</small>' +
-              '<div class="buy"><span class="price">' + (count > 0 ? stateText : sp.price + ' зол.') + '</span>' +
-              '<button class="btn small" data-spend="' + sp.id + '" ' + (disabled ? 'disabled' : '') + '>' + btnText + '</button></div>' +
-              '<div style="font-size:10px;color:var(--muted);margin-top:4px">' + stateText + '</div>' +
-              '</div>';
-          }
-          spendGrid.innerHTML = spendHtml;
+          renderSpendCards(SPEND_ITEMS, spendGrid);
         }
         $('shopGold').textContent = player.gold;
       }
@@ -2878,7 +3077,7 @@
       }
 
       function findSpend(id) {
-        for (var i = 0; i < SPEND_ITEMS.length; i++) if (SPEND_ITEMS[i].id === id) return SPEND_ITEMS[i];
+        for (var i = 0; i < ALL_SPEND_ITEMS.length; i++) if (ALL_SPEND_ITEMS[i].id === id) return ALL_SPEND_ITEMS[i];
         return null;
       }
       function spentSkillPoints() {
@@ -2896,12 +3095,24 @@
           player.stamina = player.maxStamina;
           return 'Здоровье, мана и выносливость восстановлены';
         }
-        if (id === 'hp' || id === 'stamina' || id === 'crit' || id === 'gold') {
-          player.upgrades[id]++;
+        if (item.kind === 'upgrade' && id !== 'aura') {
+          player.upgrades[id] = (Number(player.upgrades[id]) || 0) + 1;
           recalcStats(false);
           if (id === 'hp') player.hp = Math.min(player.maxHp, player.hp + 20);
-          if (id === 'stamina') player.stamina = player.maxStamina;
+          if (id === 'stamina' || id === 'vipElixir') player.stamina = player.maxStamina;
+          if (id.indexOf('vip') === 0) return 'VIP-награда открыта: ' + item.name;
           return item.name + ' приобретено';
+        }
+        if (id === 'potion5') {
+          player.potions += 5;
+          return 'Пачка из 5 зелий добавлена';
+        }
+        if (id === 'vipElixir') {
+          player.potions += 2;
+          player.hp = player.maxHp;
+          player.mp = player.maxMp;
+          player.stamina = player.maxStamina;
+          return 'Эликсир титана: +2 зелья, силы восстановлены';
         }
         if (id === 'aura') {
           player.upgrades.aura = 1;
@@ -2946,9 +3157,12 @@
           saveGame(true);
           return;
         }
-        var count = player.upgrades[id] || 0;
-        var limited = id !== 'respec' && id !== 'heal' && id !== 'teleport' && id !== 'lucky' && id !== 'potion';
+        var count = Number(player.upgrades[id]) || 0;
+        var limited = item.kind === 'upgrade' && id !== 'aura';
         if (limited && count >= item.max) { toast('Лимит покупок исчерпан', 'red'); return; }
+        if (item.minLevel && player.level < item.minLevel) {
+          toast('Нужен ' + item.minLevel + ' уровень', 'red'); return;
+        }
         if (id === 'respec' && spentSkillPoints() <= 0) { toast('Нет вложенных очков навыков', 'red'); return; }
         if (id === 'teleport' && activeDungeon) { toast('Нельзя использовать в подземелье', 'red'); return; }
         if (id === 'heal' && player.hp >= player.maxHp && player.mp >= player.maxMp && player.stamina >= player.maxStamina) {
@@ -2966,13 +3180,10 @@
             var s = res.save || {};
             player.gold = Number(res.gold != null ? res.gold : s.gold) || 0;
             player.potions = Number(s.potions != null ? s.potions : player.potions) || 0;
-            player.upgrades = {
-              hp: s.upgrades ? Number(s.upgrades.hp) || 0 : player.upgrades.hp,
-              stamina: s.upgrades ? Number(s.upgrades.stamina) || 0 : player.upgrades.stamina,
-              crit: s.upgrades ? Number(s.upgrades.crit) || 0 : player.upgrades.crit,
-              gold: s.upgrades ? Number(s.upgrades.gold) || 0 : player.upgrades.gold,
-              aura: s.upgrades ? Number(s.upgrades.aura) || 0 : player.upgrades.aura
-            };
+            for (var ui = 0; ui < UPGRADE_KEYS.length; ui++) {
+              var uk = UPGRADE_KEYS[ui];
+              if (s.upgrades && s.upgrades[uk] != null) player.upgrades[uk] = Number(s.upgrades[uk]) || 0;
+            }
             ensureUpgrades();
             player.aura = !!s.aura;
             if (id === 'respec') {
@@ -2982,7 +3193,7 @@
               player.skillPoints = Number(s.skillPoints) || 0;
             }
             recalcStats(false);
-            if (id === 'heal') {
+            if (id === 'heal' || id === 'vipElixir') {
               player.hp = player.maxHp; player.mp = player.maxMp; player.stamina = player.maxStamina;
             } else {
               player.hp = Math.min(Number(s.hp) || player.hp, player.maxHp);
@@ -3087,21 +3298,22 @@
       function buildSaveData() {
         ensureUpgrades();
         return {
-          v: 4, level: player.level, xp: player.xp, xpNext: player.xpNext,
+          v: 5, level: player.level, xp: player.xp, xpNext: player.xpNext,
           str: player.str, agi: player.agi, int: player.int, skillPoints: player.skillPoints,
           hp: player.hp, mp: player.mp, gold: player.gold, potions: player.potions,
           kills: player.kills, crits: player.crits, spells: player.spells, deaths: player.deaths,
           questStage: quest.stage, guardKills: quest.guardKills,
           bossKills: quest.bossKills, bossDead: bossDead,
+          sideQuests: player.quests,
           x: player.pos.x, z: player.pos.z,
           chests: interactables.filter(function (o) { return o.kind === 'chest'; }).map(function (o) { return o.opened ? 1 : 0; }),
           playTime: playTime,
           gear: { owned: gear.owned, weapon: gear.weapon, armor: gear.armor },
-          upgrades: {
-            hp: player.upgrades.hp, stamina: player.upgrades.stamina,
-            crit: player.upgrades.crit, gold: player.upgrades.gold,
-            aura: player.upgrades.aura
-          },
+          upgrades: (function () {
+            var u = {};
+            for (var i = 0; i < UPGRADE_KEYS.length; i++) u[UPGRADE_KEYS[i]] = player.upgrades[UPGRADE_KEYS[i]];
+            return u;
+          })(),
           aura: !!player.aura,
           dungeonCleared: dungeonCleared,
           dungeon: activeDungeon ? { index: DUNGEONS.indexOf(activeDungeon) } : null
@@ -3141,17 +3353,24 @@
       function loadGame() {
         try {
           var d = JSON.parse(localStorage.getItem(SAVE_KEY));
-          if (d.v !== 1 && d.v !== 2 && d.v !== 3 && d.v !== 4) throw new Error('bad save');
+          if (d.v !== 1 && d.v !== 2 && d.v !== 3 && d.v !== 4 && d.v !== 5) throw new Error('bad save');
           player.level = Number(d.level) || 1; player.xp = d.xp || 0; player.xpNext = d.xpNext || 60;
           player.str = Number(d.str) || 10; player.agi = Number(d.agi) || 8; player.int = Number(d.int) || 10;
           player.skillPoints = d.skillPoints || 0;
-          player.upgrades = {
-            hp: d.upgrades ? Number(d.upgrades.hp) || 0 : 0,
-            stamina: d.upgrades ? Number(d.upgrades.stamina) || 0 : 0,
-            crit: d.upgrades ? Number(d.upgrades.crit) || 0 : 0,
-            gold: d.upgrades ? Number(d.upgrades.gold) || 0 : 0,
-            aura: d.upgrades ? Number(d.upgrades.aura) || 0 : 0
-          };
+          player.upgrades = defaultUpgrades();
+          if (d.upgrades) {
+            for (var ui = 0; ui < UPGRADE_KEYS.length; ui++) {
+              var uk = UPGRADE_KEYS[ui];
+              if (d.upgrades[uk] != null) player.upgrades[uk] = Number(d.upgrades[uk]) || 0;
+            }
+          }
+          player.quests = defaultQuests();
+          if (d.sideQuests) {
+            for (var qi = 0; qi < SIDE_QUESTS.length; qi++) {
+              var qid = SIDE_QUESTS[qi].id;
+              if (d.sideQuests[qid] != null) player.quests[qid] = Number(d.sideQuests[qid]) || 0;
+            }
+          }
           ensureUpgrades();
           player.aura = !!d.aura;
           recalcStats(false);
@@ -3209,7 +3428,8 @@
       function newGame() {
         player.level = 1; player.xp = 0; player.xpNext = 60;
         player.str = 10; player.agi = 8; player.int = 10; player.skillPoints = 0;
-        player.upgrades = { hp: 0, stamina: 0, crit: 0, gold: 0, aura: 0 };
+        player.upgrades = defaultUpgrades();
+        player.quests = defaultQuests();
         player.aura = false;
         recalcStats(true);
         player.gold = 0; player.potions = 3;
@@ -3809,9 +4029,14 @@
         shopTab = 'spend';
         openPanel('shopPanel');
       });
+      $('btnOpenVip').addEventListener('click', function () {
+        shopTab = 'vip';
+        openPanel('shopPanel');
+      });
       document.querySelectorAll('[data-shoptab]').forEach(function (b) {
         b.addEventListener('click', function () {
-          shopTab = b.getAttribute('data-shoptab') === 'spend' ? 'spend' : 'gear';
+          var tab = b.getAttribute('data-shoptab');
+          shopTab = (tab === 'spend' || tab === 'vip') ? tab : 'gear';
           updateShopPanel();
         });
       });
@@ -3821,6 +4046,11 @@
         buyItem(btn.getAttribute('data-buy'));
       });
       $('shopSpend').addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('[data-spend]') : null;
+        if (!btn || btn.disabled) return;
+        buySpend(btn.getAttribute('data-spend'));
+      });
+      $('shopVip').addEventListener('click', function (e) {
         var btn = e.target && e.target.closest ? e.target.closest('[data-spend]') : null;
         if (!btn || btn.disabled) return;
         buySpend(btn.getAttribute('data-spend'));
@@ -3879,6 +4109,8 @@
               x: player.pos.x, y: player.pos.y, z: player.pos.z, rot: player.yaw,
               hp: player.hp, maxHp: player.maxHp, level: player.level,
               weapon: gear.weapon, armor: gear.armor, aura: player.aura,
+              vip: (player.upgrades.vipWings || player.upgrades.vipCrown || player.upgrades.vipPet ||
+                    player.upgrades.vipAura || player.upgrades.vipBlade) > 0,
               moving: player.vel.lengthSq() > 0.15
             });
           }
@@ -3935,6 +4167,7 @@
       window.Emberfall = {
         player: player, quest: quest, enemies: enemies, scene: scene,
         camera: camera, renderer: renderer,
+        vipVisuals: { wings: vipWings, crown: vipCrown, pet: vipPet, blade: vipBladeGlow, aura: auraGroup },
         save: function () { saveGame(false); },
         load: loadGame,
         spawnBoss: function (kind) { return spawnBoss(kind || 'warden'); },
@@ -3957,6 +4190,9 @@
         buyItem: buyItem,
         buySpend: buySpend,
         spendItems: SPEND_ITEMS,
+        vipItems: VIP_ITEMS,
+        sideQuests: SIDE_QUESTS,
+        trackQuest: trackQuest,
         updateShopPanel: updateShopPanel,
         updateInvPanel: updateInvPanel,
         net: NET,

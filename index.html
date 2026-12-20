@@ -236,6 +236,9 @@
   .shopCard { padding: 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; background: rgba(255,255,255,.025); }
   .shopCard.owned { border-color: rgba(111,227,160,.35); }
   .shopCard.equipped { border-color: rgba(231,195,122,.55); background: rgba(231,195,122,.05); }
+  .shopCard.vip { border-color: rgba(183,124,255,.35); background: rgba(183,124,255,.05); }
+  .shopCard.vip .top b { color: #d9b3ff; }
+  .shopTabs .btn.vip { color: #e0c2ff; border-color: rgba(183,124,255,.45); }
   .shopCard .top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
   .shopCard .ico { font-size: 24px; }
   .shopCard b { display: block; font-size: 13px; }
@@ -373,6 +376,7 @@
       <div id="questDesc">Уничтожьте стражей руин, чтобы привлечь внимание Древнего Стража.</div>
       <div class="questProgress"><div id="questFill"></div></div>
       <div id="questCount">0 / 8</div>
+      <div id="sideQuestLine" style="font-size:11px;color:var(--muted);margin-top:7px;line-height:1.5"></div>
       <div class="wallet"><span>Золото <b id="goldText">0</b></span><span>Зелья <b id="potionText">3</b></span></div>
     </div>
 
@@ -566,6 +570,7 @@
     <div class="invItem"><div class="ico">🛡</div><div class="txt"><b id="iArmorName">Плащ стражника</b><small>Броня · защита <span id="iArmorDef">2</span></small></div><span style="color:var(--gold);font-size:11px">Экипировано</span></div>
     <button class="btn" id="btnOpenShop" style="width:100%;margin-top:6px">🛒 Магазин деревянной лавки (торговец в деревне)</button>
     <button class="btn cyan" id="btnOpenSpend" style="width:100%;margin-top:2px">💰 Траты: зелья, улучшения, порталы</button>
+    <button class="btn" id="btnOpenVip" style="width:100%;margin-top:2px;color:#d9b3ff;border-color:rgba(183,124,255,.45)">♛ VIP-магазин: крылья, корона, спутник</button>
     <div class="invItem"><div class="ico">💰</div><div class="txt"><b>Золото</b><small>Добыча с поверженных врагов</small></div><span class="val" id="iGold" style="color:var(--gold)">0</span></div>
     <div class="panelTitle" style="margin-top:18px">Статистика похода</div>
     <div class="statGrid">
@@ -583,10 +588,12 @@
     <div class="shopTabs">
       <button class="btn small selected" data-shoptab="gear">⚔ Снаряжение</button>
       <button class="btn small" data-shoptab="spend">💰 Траты</button>
+      <button class="btn small vip" data-shoptab="vip">♛ VIP</button>
     </div>
     <div class="shopHead"><span id="shopHeadText">Оружие и броня · экипируется сразу после покупки</span><span>Золото: <b id="shopGold">0</b></span></div>
     <div class="shopGrid" id="shopGrid"></div>
     <div class="shopGrid hidden" id="shopSpend"></div>
+    <div class="shopGrid hidden" id="shopVip"></div>
     <div id="shopHint" style="margin-top:14px;font-size:11px;color:var(--muted)">Меч — ближний бой, посох — заряд без маны, лук — стрельба на расстоянии.</div>
   </div>
 
@@ -602,6 +609,8 @@
     <div class="journalEntry" id="jDungeon"><b>Катакомбы забытого стража</b><br>Портал на западе (-62, -46). Внутри — мини-босс и сундук с наградой. <span id="jDungeonCount"></span></div>
     <div class="journalEntry done"><b>Деревня Эмберхолм</b><br>На востоке (70, 24): лавка торговца, стражи и жители. За золото покупайте меч, посох, лук и броню.</div>
     <div class="journalEntry done"><b>Тайны туманной долины</b><br>Исследуйте руины, найдите сундуки и зажгите костры.</div>
+    <div class="panelTitle" style="margin-top:18px">Дополнительные задания</div>
+    <div id="sideQuestList"></div>
     <div class="panelTitle" style="margin-top:18px">Подсказки</div>
     <div style="font-size:12px;color:var(--muted);line-height:1.8">
       • Сундуки на карте отмечены жёлтым — забирайте золото и зелья.<br>
