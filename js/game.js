@@ -4664,9 +4664,11 @@
         var parts = text.trim().split(/\s+/);
         var cmd = (parts[0] || '').toLowerCase();
         if (cmd === '/help') {
-          appendChat('Система', 'Команды: /help /pvp /pos /time /online /clan create <имя> /clan join <имя> /clan leave /clan info /who', true);
+          appendChat('Система', 'Команды: /help /pvp /pos /time /online /clan create <имя> /clan join <имя> /clan leave /clan info /who /voice', true);
+          appendChat('Система', 'Админ: /ban <логин> [причина] /unban <логин> /kick <логин> /makeadmin <логин>', true);
           return true;
         }
+        if (cmd === '/voice') { toggleVoice(); return true; }
         if (cmd === '/pvp') {
           pvpEnabled = !pvpEnabled;
           updateHUD();

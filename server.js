@@ -24,6 +24,18 @@ const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : pat
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
+const ADMIN_USER = String(process.env.ADMIN_USER || 'admin').toLowerCase();
+
+function isAdminUser(user) {
+  return !!(user && (user.isAdmin || (user.usernameLower || '') === ADMIN_USER));
+}
+function ensureUserFlags(user) {
+  if (!user) return;
+  if (typeof user.banned !== 'boolean') user.banned = false;
+  if (typeof user.isAdmin !== 'boolean') user.isAdmin = ((user.usernameLower || '') === ADMIN_USER);
+  if ((user.usernameLower || '') === ADMIN_USER) user.isAdmin = true;
+  if (typeof user.banReason !== 'string') user.banReason = '';
+}
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 7; // 7 дней
 const BODY_LIMIT = 256 * 1024;
 const VILLAGE = { x: 70, z: 24 };
@@ -188,6 +200,7 @@ function statsOf(userId) {
 }
 
 function publicUser(user) {
+  ensureUserFlags(user);
   return {
     id: user.id,
     username: user.username,
@@ -195,13 +208,19 @@ function publicUser(user) {
     createdAt: user.createdAt,
     stats: statsOf(user.id),
     online: online.has(user.id),
-    saveUpdatedAt: store.saves[user.id] ? store.saves[user.id].updatedAt : null
+    saveUpdatedAt: store.saves[user.id] ? store.saves[user.id].updatedAt : null,
+    isAdmin: !!user.isAdmin,
+    banned: !!user.banned,
+    clan: user.clan || ''
   };
 }
 
 function authUser(req) {
   pruneSessions();
-  return userByToken(tokenFromRequest(req));
+  const user = userByToken(tokenFromRequest(req));
+  if (user) ensureUserFlags(user);
+  if (user && user.banned) return null;
+  return user;
 }
 
 // ------------------------------------------------------------------
@@ -387,20 +406,58 @@ function sanitizeState(raw) {
   };
   const weapon = ['sword', 'greatsword', 'staff', 'bow'].includes(s.weapon) ? s.weapon : 'sword';
   const armor = ['cloak', 'leather', 'chain', 'plate'].includes(s.armor) ? s.armor : 'cloak';
+  const maxHp = num(s.maxHp, 100, 1, 5000);
+  const hp = Math.min(maxHp, num(s.hp, maxHp, 0, 5000));
   return {
     x: num(s.x, 0, -100000, 100000),
     z: num(s.z, 12, -100000, 100000),
     y: num(s.y, 0, -1000, 1000),
     rot: num(s.rot, Math.PI, -Math.PI * 4, Math.PI * 4),
-    hp: num(s.hp, 100, 0, 100000),
-    maxHp: num(s.maxHp, 100, 1, 100000),
-    level: Math.round(num(s.level, 1, 1, 999)),
+    hp,
+    maxHp,
+    level: Math.round(num(s.level, 1, 1, 120)),
     weapon,
     armor,
     aura: !!s.aura,
     vip: !!s.vip,
     moving: !!s.moving
   };
+}
+
+function antiCheatCheckState(entry, nextState) {
+  const now = Date.now();
+  const prev = entry.state || null;
+  const prevAt = entry.stateAt || now;
+  const dt = Math.max(0.05, (now - prevAt) / 1000);
+  if (prev) {
+    const dx = nextState.x - prev.x;
+    const dz = nextState.z - prev.z;
+    const dist = Math.hypot(dx, dz);
+    const maxSpeed = 22; // units/sec, с запасом на рывки/лаг
+    if (dist > maxSpeed * dt && dist > 3) {
+      // Телепорт/спидхак: не принимаем позицию, оставляем старую.
+      nextState.x = prev.x;
+      nextState.z = prev.z;
+      nextState.y = prev.y;
+      entry.flags = (entry.flags || 0) + 1;
+    }
+    // Нереальный скачок HP вверх (кроме респауна/лечения) ограничиваем мягко.
+    if (nextState.hp > prev.hp + 250 && dt < 2) {
+      nextState.hp = Math.min(nextState.maxHp, prev.hp + 250);
+      entry.flags = (entry.flags || 0) + 1;
+    }
+  }
+  entry.stateAt = now;
+  return nextState;
+}
+
+function allowRate(entry, key, minMs) {
+  const now = Date.now();
+  entry.rl = entry.rl || {};
+  const last = entry.rl[key] || 0;
+  if (now - last < minMs) return false;
+  entry.rl[key] = now;
+  return true;
 }
 
 wss.on('connection', (ws, req, user) => {
@@ -463,13 +520,59 @@ wss.on('connection', (ws, req, user) => {
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.t === 'state') {
-      entry.state = sanitizeState(msg);
+      if (!allowRate(entry, 'state', 40)) return;
+      const next = antiCheatCheckState(entry, sanitizeState(msg));
+      entry.state = next;
       broadcast({ t: 'state', id, state: entry.state }, id);
     } else if (msg.t === 'chat') {
-      if (now - entry.chatAt < 700) return;
+      if (!allowRate(entry, 'chat', 700)) return;
       entry.chatAt = now;
       const text = cleanText(msg.text, 200);
       if (!text) return;
+
+      // Админ-команды
+      if (text.startsWith('/')) {
+        const parts = text.trim().split(/\s+/);
+        const cmd = parts[0].toLowerCase();
+        if ((cmd === '/ban' || cmd === '/unban' || cmd === '/kick' || cmd === '/makeadmin') && isAdminUser(user)) {
+          const targetName = cleanText(parts[1] || '', 24).toLowerCase();
+          let target = null;
+          for (const u of Object.values(store.users)) { if ((u.usernameLower || '') === targetName) { target = u; break; } }
+          if (!target) {
+            try { ws.send(JSON.stringify({ t:'clan', ok:false, text:'Пользователь не найден.' })); } catch (e) {}
+            return;
+          }
+          ensureUserFlags(target);
+          if (cmd === '/ban') {
+            target.banned = true;
+            target.banReason = cleanText(parts.slice(2).join(' '), 80) || 'нарушение правил';
+            for (const [oid, oe] of online) { if (oid === target.id) { try { oe.ws.close(4003, 'Banned'); } catch (e) {} } }
+            saveStore();
+            broadcastAll({ t:'chat', id:'sys', name:'Система', color:'#ff8a8a', text:'Админ заблокировал ' + target.username + '.', ts:Date.now() });
+            return;
+          }
+          if (cmd === '/unban') {
+            target.banned = false; target.banReason = ''; saveStore();
+            try { ws.send(JSON.stringify({ t:'clan', ok:true, text:'Пользователь разблокирован: ' + target.username })); } catch (e) {}
+            return;
+          }
+          if (cmd === '/kick') {
+            for (const [oid, oe] of online) { if (oid === target.id) { try { oe.ws.close(4000, 'Kicked'); } catch (e) {} } }
+            try { ws.send(JSON.stringify({ t:'clan', ok:true, text:'Кикнут: ' + target.username })); } catch (e) {}
+            return;
+          }
+          if (cmd === '/makeadmin') {
+            target.isAdmin = true; saveStore();
+            try { ws.send(JSON.stringify({ t:'clan', ok:true, text:'Админ выдан: ' + target.username })); } catch (e) {}
+            return;
+          }
+        }
+        if (cmd === '/ban' || cmd === '/unban' || cmd === '/kick' || cmd === '/makeadmin') {
+          try { ws.send(JSON.stringify({ t:'clan', ok:false, text:'Недостаточно прав.' })); } catch (e) {}
+          return;
+        }
+      }
+
       broadcastAll({
         t: 'chat',
         id,
@@ -485,23 +588,38 @@ wss.on('connection', (ws, req, user) => {
       broadcastAll({ t: 'emote', id, name: displayNameOf(user), emote });
     } else if (msg.t === 'pvp') {
       // PvP-удар: сервер только ретранслирует цели, урон ограничен.
+      if (!allowRate(entry, 'pvp', 120)) return;
       const target = cleanText(msg.target, 40);
-      const dmg = Math.max(0, Math.min(220, Number(msg.dmg) || 0));
+      const dmg = Math.max(0, Math.min(120, Number(msg.dmg) || 0));
       const kind = cleanText(msg.kind, 20) || 'hit';
-      if (!target || !dmg) return;
+      if (!target || !dmg || target === id) return;
       const to = online.get(target);
       if (to && to.ws.readyState === WebSocket.OPEN) {
+        // Простая проверка дистанции по последним известным позициям.
+        const a = entry.state, b = to.state;
+        if (a && b) {
+          const dist = Math.hypot((a.x||0)-(b.x||0), (a.z||0)-(b.z||0));
+          if (dist > 30) return; // слишком далеко для удара
+        }
         try { to.ws.send(JSON.stringify({ t: 'pvp', from: id, fromName: displayNameOf(user), dmg: dmg, kind: kind })); } catch (err) { /* ignore */ }
       }
     } else if (msg.t === 'voice') {
+      if (!allowRate(entry, 'voice', 80)) return;
       const target = cleanText(msg.target, 40);
       const kind = cleanText(msg.kind, 24);
       if (!target || !kind) return;
       const to = online.get(target);
       if (to && to.ws.readyState === WebSocket.OPEN) {
-        try { to.ws.send(JSON.stringify({ t: 'voice', from: id, fromName: displayNameOf(user), kind: kind, payload: msg.payload || null })); } catch (err) { /* ignore */ }
+        // Ограничиваем размер сигнального payload.
+        let payload = msg.payload || null;
+        try {
+          const rawPayload = JSON.stringify(payload || {});
+          if (rawPayload.length > 12000) return;
+        } catch (e) { return; }
+        try { to.ws.send(JSON.stringify({ t: 'voice', from: id, fromName: displayNameOf(user), kind: kind, payload: payload })); } catch (err) { /* ignore */ }
       }
     } else if (msg.t === 'clan') {
+      if (!allowRate(entry, 'clan', 1000)) return;
       const action = cleanText(msg.action, 16).toLowerCase();
       const name = cleanText(msg.name, 24);
       const reply = (text, ok) => { try { ws.send(JSON.stringify({ t: 'clan', ok: !!ok, text: String(text || '') })); } catch (err) {} };
@@ -601,6 +719,7 @@ async function handleApi(req, res, url) {
       if (u.usernameLower === key) return fail(res, 409, 'Такой логин уже занят');
     }
     const salt = crypto.randomBytes(16).toString('hex');
+    const isFirst = Object.keys(store.users).length === 0;
     const user = {
       id: crypto.randomBytes(12).toString('hex'),
       username,
@@ -609,7 +728,11 @@ async function handleApi(req, res, url) {
       salt,
       hash: hashPassword(password, salt),
       createdAt: Date.now(),
-      lastLogin: Date.now()
+      lastLogin: Date.now(),
+      isAdmin: isFirst || key === ADMIN_USER,
+      banned: false,
+      banReason: '',
+      clan: ''
     };
     store.users[user.id] = user;
     const token = createSession(user.id);
@@ -628,6 +751,8 @@ async function handleApi(req, res, url) {
     if (!user || !safeEqual(hashPassword(password, user.salt), user.hash)) {
       return fail(res, 401, 'Неверный логин или пароль');
     }
+    ensureUserFlags(user);
+    if (user.banned) return fail(res, 403, 'Аккаунт заблокирован' + (user.banReason ? ': ' + user.banReason : ''));
     user.lastLogin = Date.now();
     const token = createSession(user.id);
     saveStore();
@@ -848,6 +973,12 @@ server.on('upgrade', (req, socket, head) => {
   const user = userByToken(url.searchParams.get('token'));
   if (!user) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  ensureUserFlags(user);
+  if (user.banned) {
+    socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
     socket.destroy();
     return;
   }
