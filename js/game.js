@@ -75,7 +75,7 @@
         } else if (q === 2) {
           // 4K: на FullHD — 2× суперсэмплинг, на 4K-мониторе — нативный пиксель.
           var fit = Math.min(3840 / Math.max(1, w), 2160 / Math.max(1, h));
-          ratio = Math.min(3, Math.max(dpr, fit));
+          ratio = Math.min(3, Math.max(1, fit));
           shadowSize = 4096;
         } else {
           ratio = Math.min(dpr, 2);
