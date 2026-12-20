@@ -40,7 +40,7 @@
   #loading {
     position: fixed; inset: 0; z-index: 100;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: radial-gradient(circle at 50% 40%, #132436 0%, #05080e 70%);
+    background: radial-gradient(circle at 50% 35%, #5ec8ff 0%, #2a6ea0 28%, #17395a 58%, #08111d 100%);
     gap: 18px; text-align: center; padding: 24px;
   }
   #loading .sigil {
@@ -78,6 +78,89 @@
   .screen .sub { color: var(--cyan); font-size: 12px; letter-spacing: .35em; text-transform: uppercase; margin: 10px 0 22px; }
   .screen .desc { color: #b8c6d6; line-height: 1.75; font-size: 14px; max-width: 500px; margin: 0 auto 24px; }
   .screen .rule { height: 1px; background: linear-gradient(90deg, transparent, var(--stroke), transparent); margin: 24px 0; }
+
+  /* ---------- Яркое главное меню ---------- */
+  #startScreen {
+    background:
+      radial-gradient(ellipse at 50% 15%, rgba(255, 244, 180, .55), transparent 28%),
+      radial-gradient(ellipse at 20% 20%, rgba(120, 228, 255, .35), transparent 30%),
+      radial-gradient(ellipse at 80% 30%, rgba(255, 170, 90, .28), transparent 28%),
+      linear-gradient(180deg, #7fd8ff 0%, #4ca8dc 22%, #2f7a78 48%, #3f7b45 62%, #1a2f1f 100%);
+    overflow: hidden;
+  }
+  #startScreen::before, #startScreen::after {
+    content: '';
+    position: absolute; border-radius: 50%; pointer-events: none;
+    filter: blur(2px);
+  }
+  #startScreen::before {
+    width: 420px; height: 420px; left: -80px; top: -80px;
+    background: radial-gradient(circle at 35% 35%, #fff8b8, #ffd36a 40%, rgba(255,140,60,0) 72%);
+    opacity: .75;
+  }
+  #startScreen::after {
+    width: 260px; height: 260px; right: 8%; top: 10%;
+    background: radial-gradient(circle at 30% 30%, #ffffff, #9be8ff 35%, rgba(155,232,255,0) 72%);
+    opacity: .45;
+  }
+  #startScreen .card {
+    width: min(980px, 94vw);
+    display: grid; grid-template-columns: 1.05fr .95fr; gap: 22px; align-items: stretch;
+    text-align: left; padding: 28px;
+    background: linear-gradient(160deg, rgba(255,251,235,.92), rgba(227,246,255,.88) 45%, rgba(236,255,228,.86));
+    border: 1px solid rgba(255,255,255,.65);
+    box-shadow: 0 30px 100px rgba(15,35,30,.35), inset 0 1px rgba(255,255,255,.8);
+  }
+  #startScreen .heroArt {
+    position: relative; min-height: 420px; border-radius: 16px; overflow: hidden;
+    background: linear-gradient(180deg, #87ddff 0%, #7ed0ff 35%, #8fe08a 58%, #58a85a 100%);
+    border: 1px solid rgba(255,255,255,.6);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.35);
+  }
+  #startScreen .heroArt .sun { position:absolute; left:52px; top:34px; width:110px; height:110px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #fffad0, #ffd86a 55%, #ffad42); box-shadow:0 0 60px rgba(255,220,120,.9); }
+  #startScreen .heroArt .cloud { position:absolute; background:#fff; border-radius:999px; opacity:.85; }
+  #startScreen .heroArt .cloud::before, #startScreen .heroArt .cloud::after { content:''; position:absolute; background:#fff; border-radius:50%; }
+  #startScreen .heroArt .c1 { width:120px; height:42px; left:170px; top:58px; }
+  #startScreen .heroArt .c1::before { width:52px; height:52px; left:18px; top:-20px; }
+  #startScreen .heroArt .c1::after { width:64px; height:64px; right:12px; top:-28px; }
+  #startScreen .heroArt .c2 { width:100px; height:36px; right:60px; top:100px; opacity:.75; }
+  #startScreen .heroArt .c2::before { width:44px; height:44px; left:12px; top:-16px; }
+  #startScreen .heroArt .c2::after { width:50px; height:50px; right:10px; top:-22px; }
+  #startScreen .heroArt .mountain { position:absolute; bottom:120px; width:0; height:0; border-left:140px solid transparent; border-right:140px solid transparent; border-bottom:190px solid #6ea7c8; }
+  #startScreen .heroArt .m1 { left:-10px; border-bottom-color:#79b6d6; }
+  #startScreen .heroArt .m2 { left:120px; bottom:110px; border-left-width:170px; border-right-width:170px; border-bottom-width:240px; border-bottom-color:#5a96be; }
+  #startScreen .heroArt .m3 { right:-30px; border-bottom-color:#6fa4c8; }
+  #startScreen .heroArt .ground { position:absolute; left:-5%; right:-5%; bottom:-40px; height:180px; background:radial-gradient(ellipse at 50% 0%, #9be06d, #5caf4d 60%, #3f8e45); border-radius:50% 50% 0 0; }
+  #startScreen .heroArt .path { position:absolute; left:50%; bottom:-10px; width:170px; height:220px; transform:translateX(-50%); background:linear-gradient(180deg,#e7d39a,#caa86a); clip-path:polygon(40% 0,60% 0,100% 100%,0 100%); opacity:.95; }
+  #startScreen .heroArt .tree { position:absolute; bottom:88px; width:18px; height:70px; background:#7a4f2d; border-radius:8px; }
+  #startScreen .heroArt .tree::before { content:''; position:absolute; left:50%; bottom:38px; transform:translateX(-50%); width:90px; height:90px; background:radial-gradient(circle at 35% 30%, #9ae86a, #43a84a 70%); border-radius:50%; box-shadow:-22px 18px 0 -8px #4fb14f, 22px 18px 0 -8px #3f9f46; }
+  #startScreen .heroArt .t1 { left:40px; } #startScreen .heroArt .t2 { right:50px; transform:scale(.9); }
+  #startScreen .heroArt .crystal { position:absolute; right:110px; bottom:120px; width:26px; height:70px; background:linear-gradient(180deg,#dfffff,#7fe8ff 60%,#39a7d8); clip-path:polygon(50% 0,100% 35%,80% 100%,20% 100%,0 35%); box-shadow:0 0 24px rgba(120,235,255,.9); }
+  #startScreen .heroArt .crystal.c2c { right:82px; bottom:110px; transform:scale(.7); opacity:.9; }
+  #startScreen .heroArt .fox { position:absolute; left:110px; bottom:96px; font-size:42px; filter:drop-shadow(0 8px 8px rgba(0,0,0,.2)); }
+  #startScreen .heroArt .hero { position:absolute; left:50%; bottom:78px; transform:translateX(-50%); font-size:86px; filter:drop-shadow(0 14px 14px rgba(0,0,0,.25)); }
+  #startScreen .heroArt .badge { position:absolute; left:18px; bottom:18px; padding:10px 14px; border-radius:12px; background:rgba(255,255,255,.72); color:#24506a; font-size:12px; font-weight:700; box-shadow:0 8px 20px rgba(0,0,0,.12); }
+  #startScreen .menuPane { padding:8px 4px 4px; }
+  #startScreen h1 {
+    font-size: clamp(40px, 5vw, 68px); line-height:.95; margin-bottom:8px;
+    background: linear-gradient(180deg, #ffb23f, #ff7a2a 45%, #d94f1f);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    text-shadow:none; letter-spacing:.08em;
+  }
+  #startScreen .sub { color:#2f7ea8; font-size:14px; letter-spacing:.28em; margin:10px 0 16px; font-weight:700; }
+  #startScreen .desc { color:#35566d; max-width:none; margin:0 0 14px; font-size:15px; line-height:1.7; }
+  #startScreen .rule { background: linear-gradient(90deg, rgba(255,140,60,.0), rgba(255,140,60,.45), rgba(47,126,168,.35), rgba(47,126,168,0)); }
+  #startScreen .keys div { color:#446173; }
+  #startScreen kbd { background:linear-gradient(180deg,#fff7df,#ffdca8); color:#7a4a12; border-color:#e8bf76; }
+  #startScreen .btn { border-color: rgba(58,120,90,.25); color:#2f6f57; background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(230,247,236,.9)); }
+  #startScreen .btn.primary { background:linear-gradient(180deg,#ffcf5a,#ff9a2f); color:#5a2d00; border-color:#ffd98a; box-shadow:0 10px 24px rgba(255,140,50,.28); }
+  #startScreen .btn.selected { color:#1f6aa5; border-color:rgba(31,106,165,.35); background:linear-gradient(180deg,#eaf8ff,#d8f1ff); box-shadow:none; }
+  #startScreen .accountBox { background:rgba(255,255,255,.55); border-color:rgba(70,130,160,.18); }
+  #startScreen .authHint, #startScreen .accountRow small { color:#567487; }
+  #startScreen .authForm input { background:rgba(255,255,255,.8); color:#23485f; border-color:rgba(70,130,160,.2); }
+  #startScreen .authForm input:focus { border-color:rgba(47,126,168,.55); box-shadow:0 0 0 3px rgba(47,126,168,.1); }
+  #startScreen .modeBadge { color:#1f6aa5; border-color:rgba(31,106,165,.25); background:rgba(255,255,255,.65); }
+  @media (max-width: 900px) { #startScreen .card { grid-template-columns: 1fr; } #startScreen .heroArt { min-height: 260px; } }
 
   .keys { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px 22px; text-align: left; max-width: 480px; margin: 0 auto 26px; }
   .keys div { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; }
@@ -436,66 +519,81 @@
   <!-- Стартовый экран -->
   <div id="startScreen" class="screen hidden">
     <div class="card">
-      <h1>Эмберфолл</h1>
-      <div class="sub">Хроники забытых руин</div>
-      <p class="desc">Древний страж пробудился в руинах посреди туманной поляны. Возьми меч и посох, собери силу и положи конец угрозе. Мир вокруг живёт — враги бродят, кристаллы светятся, а светлячки танцуют в сумерках.</p>
-      <div class="rule"></div>
-      <div class="keys">
-        <div><kbd>W A S D</kbd> Передвижение</div>
-        <div><kbd>Мышь</kbd> Обзор камеры</div>
-        <div><kbd>ЛКМ</kbd> Рубящий удар</div>
-        <div><kbd>ПКМ</kbd> Магическая стрела</div>
-        <div><kbd>Space</kbd> Рывок / уворот</div>
-        <div><kbd>Q</kbd> Зелье исцеления</div>
-        <div><kbd>I</kbd> Инвентарь</div>
-        <div><kbd>C</kbd> Характер и навыки</div>
-        <div><kbd>Tab</kbd> Журнал заданий</div>
-        <div><kbd>E</kbd> Взаимодействие</div>
-        <div><kbd>T</kbd> Чат (онлайн)</div>
-        <div><kbd>Enter</kbd> Отправить сообщение</div>
+      <div class="heroArt">
+        <div class="sun"></div>
+        <div class="cloud c1"></div>
+        <div class="cloud c2"></div>
+        <div class="mountain m1"></div>
+        <div class="mountain m2"></div>
+        <div class="mountain m3"></div>
+        <div class="ground"></div>
+        <div class="path"></div>
+        <div class="tree t1"></div>
+        <div class="tree t2"></div>
+        <div class="crystal"></div>
+        <div class="crystal c2c"></div>
+        <div class="fox">🦊</div>
+        <div class="hero">🧙‍♂️</div>
+        <div class="badge">⚔ Открытый мир · 🐉 Боссы на аренах · 🏘 Жители и торговля</div>
       </div>
-      <div class="rule"></div>
-      <div class="modeRow">
-        <button class="btn small" id="modeSolo">🎮 Одночка</button>
-        <button class="btn small" id="modeOnline">🌐 Онлайн</button>
-      </div>
-      <div id="modeBadge" class="modeBadge hidden">Режим: Одночка</div>
+      <div class="menuPane">
+        <h1>Эмберфолл</h1>
+        <div class="sub">Сказочное приключение</div>
+        <p class="desc">Яркий мир с живыми биомами, деревней жителей, длинной цепочкой заданий и достижений. Побеждай хранителей по одному, открывай арены, торгуй с жителями и собирай редкие награды.</p>
 
-      <div id="accountBox" class="accountBox">
-        <div id="accountLoggedOut">
-          <div class="authTabs">
-            <button class="btn small selected" id="authTabLogin">Вход</button>
-            <button class="btn small" id="authTabRegister">Регистрация</button>
-          </div>
-          <form class="authForm" id="authForm" autocomplete="on">
-            <input id="authUser" name="username" placeholder="Логин" maxlength="18" autocomplete="username" required>
-            <input id="authPass" name="password" type="password" placeholder="Пароль" maxlength="128" autocomplete="current-password" required>
-            <input id="authName" class="hidden" name="displayName" placeholder="Имя героя (необязательно)" maxlength="24" autocomplete="nickname">
-            <button class="btn primary small" id="authSubmit" type="submit">Войти</button>
-          </form>
-          <div id="authError" class="authError"></div>
-          <div class="authHint">Аккаунт нужен для онлайна, чата и облачных сохранений. Одиночная игра доступна без входа.</div>
+        <div class="modeRow">
+          <button class="btn small" id="modeSolo">🎮 Одночка</button>
+          <button class="btn small" id="modeOnline">🌐 Онлайн</button>
         </div>
-        <div id="accountLoggedIn" class="hidden">
-          <div class="accountRow">
-            <span class="accountAvatar">🛡</span>
-            <div>
-              <b id="accountName">—</b>
-              <small id="accountMeta">Уровень 1 · 0 золота</small>
+        <div id="modeBadge" class="modeBadge hidden">Режим: Одночка</div>
+
+        <div id="accountBox" class="accountBox">
+          <div id="accountLoggedOut">
+            <div class="authTabs">
+              <button class="btn small selected" id="authTabLogin">Вход</button>
+              <button class="btn small" id="authTabRegister">Регистрация</button>
             </div>
-            <span class="onlinePill">🌐 <b id="accountOnline">0</b></span>
+            <form class="authForm" id="authForm" autocomplete="on">
+              <input id="authUser" name="username" placeholder="Логин" maxlength="18" autocomplete="username" required>
+              <input id="authPass" name="password" type="password" placeholder="Пароль" maxlength="128" autocomplete="current-password" required>
+              <input id="authName" class="hidden" name="displayName" placeholder="Имя героя (необязательно)" maxlength="24" autocomplete="nickname">
+              <button class="btn primary small" id="authSubmit" type="submit">Войти</button>
+            </form>
+            <div id="authError" class="authError"></div>
+            <div class="authHint">Аккаунт нужен для онлайна, чата и облачных сохранений. В одиночку можно играть без входа.</div>
           </div>
-          <div class="accountActions">
-            <button class="btn small cyan" id="btnCloudLoad">☁ Загрузить облако</button>
-            <button class="btn small" id="btnLogout">Выйти</button>
+          <div id="accountLoggedIn" class="hidden">
+            <div class="accountRow">
+              <span class="accountAvatar">🛡</span>
+              <div>
+                <b id="accountName">—</b>
+                <small id="accountMeta">Уровень 1 · 0 золота</small>
+              </div>
+              <span class="onlinePill">🌐 <b id="accountOnline">0</b></span>
+            </div>
+            <div class="accountActions">
+              <button class="btn small cyan" id="btnCloudLoad">☁ Загрузить облако</button>
+              <button class="btn small" id="btnLogout">Выйти</button>
+            </div>
+            <div id="cloudHint" class="authHint" style="margin-top:8px">Сохранения синхронизируются автоматически.</div>
           </div>
-          <div id="cloudHint" class="authHint" style="margin-top:8px">Сохранения синхронизируются автоматически.</div>
+        </div>
+
+        <div style="margin:10px 0 6px">
+          <button class="btn primary" id="btnStart">Начать приключение</button>
+          <button class="btn hidden" id="btnContinue">Продолжить</button>
+        </div>
+        <div style="margin-top:8px;font-size:11px;color:#5b7283">Клик по миру — обзор камеры. Esc — пауза. E — разговор/взаимодействие.</div>
+        <div class="rule"></div>
+        <div class="keys">
+          <div><kbd>W A S D</kbd> Ходьба</div>
+          <div><kbd>Мышь</kbd> Обзор</div>
+          <div><kbd>ЛКМ / ПКМ</kbd> Атака / магия</div>
+          <div><kbd>E</kbd> Разговор / действие</div>
+          <div><kbd>Space</kbd> Рывок</div>
+          <div><kbd>Q</kbd> Зелье</div>
         </div>
       </div>
-
-      <button class="btn primary" id="btnStart">Начать приключение</button>
-      <button class="btn hidden" id="btnContinue">Продолжить</button>
-      <div style="margin-top:14px;font-size:11px;color:var(--muted)">Для обзора камеры кликните по миру после запуска. Esc — пауза.</div>
     </div>
   </div>
 
@@ -584,6 +682,16 @@
     </div>
   </div>
 
+  <!-- Диалог с жителем -->
+  <div id="talkPanel" class="panel glass hidden">
+    <button class="close" data-close="talkPanel">×</button>
+    <h3 id="talkName">Житель</h3>
+    <div id="talkRole" style="font-size:12px;color:var(--cyan);margin:-8px 0 12px"></div>
+    <div id="talkText" style="font-size:14px;line-height:1.75;color:#dbe7f2;margin-bottom:16px"></div>
+    <div id="talkChoices" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+    <div id="talkHint" style="margin-top:14px;font-size:11px;color:var(--muted)"></div>
+  </div>
+
   <!-- Магазин -->
   <div id="shopPanel" class="panel glass hidden">
     <button class="close" data-close="shopPanel">×</button>
@@ -603,23 +711,19 @@
   <!-- Журнал -->
   <div id="journalPanel" class="panel glass hidden">
     <button class="close" data-close="journalPanel">×</button>
-    <h3>Журнал заданий</h3>
-    <div class="journalEntry" id="jQuest1"><b>Очистить поляну</b><br>Уничтожьте 8 стражей, которые бродят среди руин. <span id="jQuest1Count"></span></div>
-    <div class="journalEntry" id="jQuest2"><b>Три хранителя</b><br>Тень чащи (запад), Пепельный голем (восток у руин) и Древний страж (алтарь). <span id="jQuest2Count"></span></div>
-    <div class="journalEntry"><b>Тень чащи</b><br>Быстрая и неуловимая. Телепортируется за спину — не стойте на месте.</div>
-    <div class="journalEntry"><b>Пепельный голем</b><br>Медленный, но метает огненные шары. Уворачивайтесь в сторону.</div>
-    <div class="journalEntry"><b>Древний страж</b><br>Самый живучий. На половине HP впадает в ярость и бьёт ударной волной.</div>
-    <div class="journalEntry" id="jDungeon"><b>Катакомбы забытого стража</b><br>Портал на западе (-62, -46). Внутри — мини-босс и сундук с наградой. <span id="jDungeonCount"></span></div>
-    <div class="journalEntry done"><b>Деревня Эмберхолм</b><br>На востоке (70, 24): лавка торговца, стражи и жители. За золото покупайте меч, посох, лук и броню.</div>
-    <div class="journalEntry done"><b>Тайны туманной долины</b><br>Исследуйте руины, найдите сундуки и зажгите костры.</div>
-    <div class="panelTitle" style="margin-top:18px">Дополнительные задания</div>
+    <h3>Журнал</h3>
+    <div class="panelTitle">Основная история</div>
+    <div id="mainQuestList"></div>
+    <div class="panelTitle" style="margin-top:18px">Задания</div>
     <div id="sideQuestList"></div>
+    <div class="panelTitle" style="margin-top:18px">Достижения</div>
+    <div id="achList"></div>
     <div class="panelTitle" style="margin-top:18px">Подсказки</div>
     <div style="font-size:12px;color:var(--muted);line-height:1.8">
-      • Сундуки на карте отмечены жёлтым — забирайте золото и зелья.<br>
-      • Костры восстанавливают здоровье и ману (нажмите E рядом).<br>
-      • Уворот даёт неуязвимость — используйте его перед атакой босса.<br>
-      • Прокачивайте Магию, если любите стрелять чарами.
+      • У боссов есть арены и 2 фазы — следите за кругом и готовьтесь к ярости.<br>
+      • В деревне можно поговорить с жителями (E) и поторговаться.<br>
+      • Сундуки с золотым свечением могут содержать VIP-награды.<br>
+      • После победы можно продолжить путешествие — мобы и задания остаются.
     </div>
   </div>
 </div>

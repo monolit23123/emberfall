@@ -154,10 +154,29 @@
         {
           name: 'Катакомбы забытого стража',
           ex: -62, ez: -46, ix: 320, iz: -20, radius: 21,
-          reward: 140, sub: 'Мини-босс: Тень подземелья'
+          reward: 140, sub: 'Мини-босс: Тень подземелья',
+          bossType: 'shade', bossName: 'Тень подземелья', bossColor: 0xa56bff
+        },
+        {
+          name: 'Ледяной склеп',
+          ex: 95, ez: -78, ix: 320, iz: 120, radius: 20,
+          reward: 180, sub: 'Мини-босс: Ледяной голем',
+          bossType: 'golem', bossName: 'Ледяной голем', bossColor: 0x8fd8ff
+        },
+        {
+          name: 'Пещера берсерка',
+          ex: -118, ez: 62, ix: 320, iz: 260, radius: 20,
+          reward: 200, sub: 'Мини-босс: Вождь орков',
+          bossType: 'orc', bossName: 'Вождь орков', bossColor: 0x9fd36a
+        },
+        {
+          name: 'Святилище пепла',
+          ex: 130, ez: 86, ix: 320, iz: 400, radius: 20,
+          reward: 240, sub: 'Мини-босс: Пепельный жрец',
+          bossType: 'ember', bossName: 'Пепельный жрец', bossColor: 0xff8a4a
         }
       ];
-      var dungeonCleared = [];
+      var dungeonCleared = [false, false, false, false];
 
       // Биомы определяются по координатам мира: у каждой зоны свой цвет и обитатели.
       function biomeAt(x, z) {
@@ -1530,16 +1549,34 @@
         return u;
       }
 
+      // Основная история — длинная цепочка заданий.
+      var MAIN_QUESTS = [
+        { id: 'talk_elder',   name: 'Старейшина Эмберхолма',  desc: 'Поговорите со старейшиной в деревне Эмберхолм.',                 goal: 1,  type: 'talk' },
+        { id: 'clear_camp',   name: 'Угроза у дороги',        desc: 'Уничтожьте 10 врагов вокруг деревни и руин.',                    goal: 10, type: 'kills' },
+        { id: 'find_chests',  name: 'Снаряжение героя',       desc: 'Откройте 3 сундука и подготовьтесь к походу.',                   goal: 3,  type: 'chests' },
+        { id: 'dungeon',      name: 'Катакомбы забытого стража', desc: 'Зачистите катакомбы на западе и заберите награду.',            goal: 1,  type: 'dungeon' },
+        { id: 'shade',        name: 'Арена Тени чащи',        desc: 'Победите Тень чащи на её арене (запад руин).',                   goal: 1,  type: 'boss0' },
+        { id: 'ember',        name: 'Арена Пепельного голема',desc: 'Победите Пепельного голема (восток руин).',                     goal: 1,  type: 'boss1' },
+        { id: 'warden',       name: 'Арена Древнего стража',  desc: 'Победите Древнего стража на алтаре.',                           goal: 1,  type: 'boss2' },
+        { id: 'seal',         name: 'Печать Эмберфолла',      desc: 'Вернитесь к старейшине и завершите историю.',                    goal: 1,  type: 'return' }
+      ];
+
       // Дополнительные задания — выполняются параллельно с основным сюжетом.
       var SIDE_QUESTS = [
-        { id: 'goblins',   name: 'Гоблинская засада',   goal: 12, desc: 'Уничтожьте 12 гоблинов любого вида.',            reward: { gold: 120, xp: 60,  potions: 1 }, minLevel: 1 },
-        { id: 'archers',   name: 'Меткие цели',         goal: 6,  desc: 'Победите 6 гоблинов-лучников.',                 reward: { gold: 140, xp: 80 },              minLevel: 1 },
-        { id: 'shamans',   name: 'Разрушить чары',      goal: 3,  desc: 'Победите 3 гоблинов-шаманов.',                  reward: { gold: 180, xp: 100, potions: 2 }, minLevel: 2 },
-        { id: 'skeletons', name: 'Кости на песке',      goal: 10, desc: 'Уничтожьте 10 скелетов.',                       reward: { gold: 150, xp: 90 },              minLevel: 2 },
-        { id: 'orcs',      name: 'Гроза берсерков',     goal: 3,  desc: 'Победите 3 орков-берсерков.',                   reward: { gold: 260, xp: 140, potions: 2 }, minLevel: 4 },
-        { id: 'chests',    name: 'Искатель сокровищ',   goal: 5,  desc: 'Откройте 5 сундуков на карте.',                 reward: { gold: 180, xp: 70 },              minLevel: 1 },
-        { id: 'dungeons',  name: 'Глубины забытого стража', goal: 1, desc: 'Заберите награду из катакомб на западе.',    reward: { gold: 250, xp: 160 },             minLevel: 3 },
-        { id: 'level',     name: 'Восхождение',         goal: 5,  desc: 'Достигните 5 уровня.',                           reward: { gold: 200, potions: 3 },          minLevel: 1 }
+        { id: 'goblins',    name: 'Гоблинская засада',      goal: 12, desc: 'Уничтожьте 12 гоблинов любого вида.',        reward: { gold: 120, xp: 60,  potions: 1 }, minLevel: 1 },
+        { id: 'archers',    name: 'Меткие цели',            goal: 6,  desc: 'Победите 6 гоблинов-лучников.',              reward: { gold: 140, xp: 80 },              minLevel: 1 },
+        { id: 'shamans',    name: 'Разрушить чары',         goal: 3,  desc: 'Победите 3 гоблинов-шаманов.',               reward: { gold: 180, xp: 100, potions: 2 }, minLevel: 2 },
+        { id: 'skeletons',  name: 'Кости на песке',         goal: 10, desc: 'Уничтожьте 10 скелетов.',                    reward: { gold: 150, xp: 90 },              minLevel: 2 },
+        { id: 'orcs',       name: 'Гроза берсерков',        goal: 3,  desc: 'Победите 3 орков-берсерков.',                reward: { gold: 260, xp: 140, potions: 2 }, minLevel: 3 },
+        { id: 'wisps',      name: 'Светлячки руин',         goal: 10, desc: 'Победите 10 светляков-духов.',               reward: { gold: 120, xp: 70 },              minLevel: 1 },
+        { id: 'raiders',    name: 'Дорога без разбойников', goal: 8,  desc: 'Победите 8 разбойников.',                    reward: { gold: 160, xp: 90 },              minLevel: 2 },
+        { id: 'golems',     name: 'Каменная угроза',        goal: 2,  desc: 'Победите 2 каменных голема.',                reward: { gold: 220, xp: 120, potions: 1 }, minLevel: 4 },
+        { id: 'chests',     name: 'Искатель сокровищ',      goal: 5,  desc: 'Откройте 5 сундуков на карте.',              reward: { gold: 180, xp: 70 },              minLevel: 1 },
+        { id: 'dungeons',   name: 'Исследователь подземелий', goal: 2, desc: 'Зачистите 2 подземелья.',                  reward: { gold: 320, xp: 220, potions: 2 }, minLevel: 3 },
+        { id: 'talks',      name: 'Знакомство с деревней',  goal: 3,  desc: 'Поговорите с 3 жителями деревни.',           reward: { gold: 90,  xp: 50 },              minLevel: 1 },
+        { id: 'trades',     name: 'Умелый торговец',        goal: 2,  desc: 'Поторгуйтесь с жителями 2 раза.',            reward: { gold: 140, xp: 60 },              minLevel: 1 },
+        { id: 'level',      name: 'Восхождение',            goal: 5,  desc: 'Достигните 5 уровня.',                       reward: { gold: 200, potions: 3 },          minLevel: 1 },
+        { id: 'level8',     name: 'Герой Эмберфолла',       goal: 8,  desc: 'Достигните 8 уровня.',                       reward: { gold: 350, potions: 3 },          minLevel: 5 }
       ];
       function defaultQuests() {
         var q = {};
@@ -1547,18 +1584,39 @@
         return q;
       }
 
+      // Достижения — награды за стиль игры.
+      var ACHIEVEMENTS = [
+        { id: 'first_blood', name: 'Первая кровь',      desc: 'Победите первого врага.',             goal: 1,  stat: 'kills',    reward: { gold: 30 } },
+        { id: 'hunter',      name: 'Охотник',           desc: 'Победите 25 врагов.',                 goal: 25, stat: 'kills',    reward: { gold: 120, xp: 80 } },
+        { id: 'slayer',      name: 'Истребитель',       desc: 'Победите 60 врагов.',                 goal: 60, stat: 'kills',    reward: { gold: 260, xp: 160 } },
+        { id: 'rich',        name: 'Кошель звонкий',    desc: 'Накопите 500 золота (за всё время).', goal: 500,stat: 'goldEarned', reward: { gold: 80, potions: 1 } },
+        { id: 'explorer',    name: 'Исследователь',     desc: 'Откройте 5 сундуков.',                goal: 5,  stat: 'chests',   reward: { gold: 100 } },
+        { id: 'boss1',       name: 'Победитель арены',  desc: 'Победите первого босса.',             goal: 1,  stat: 'bossKills', reward: { gold: 180, xp: 120 } },
+        { id: 'boss3',       name: 'Легенда руин',      desc: 'Победите всех трёх хранителей.',      goal: 3,  stat: 'bossKills', reward: { gold: 500, xp: 300, potions: 2 } },
+        { id: 'mage',        name: 'Маг',               desc: 'Используйте магию 20 раз.',           goal: 20, stat: 'spells',   reward: { gold: 90, xp: 60 } },
+        { id: 'critmaster',  name: 'Мастер критов',     desc: 'Нанесите 15 критических ударов.',     goal: 15, stat: 'crits',    reward: { gold: 100, xp: 70 } },
+        { id: 'survivor',    name: 'Выживший',          desc: 'Достигните 5 уровня.',                goal: 5,  stat: 'level',     reward: { gold: 120 } }
+      ];
+      function defaultAchievements() {
+        var a = {};
+        for (var i = 0; i < ACHIEVEMENTS.length; i++) a[ACHIEVEMENTS[i].id] = false;
+        return a;
+      }
+
       var player = {
         pos: new THREE.Vector3(0, groundY(0, 12), 12),
         vel: new THREE.Vector3(),
         yaw: Math.PI,
         hp: 100, maxHp: 100, mp: 60, maxMp: 60, stamina: 100, maxStamina: 100,
-        level: 1, xp: 0, xpNext: 60, gold: 0, potions: 3,
+        level: 1, xp: 0, xpNext: 60, gold: 25, potions: 3,
         str: 10, agi: 8, int: 10, skillPoints: 0,
         attackCd: 0, spellCd: 0, dodgeCd: 0, invuln: 0, attackAnim: 0,
         dodgeT: 0, dodgeDir: new THREE.Vector3(),
         kills: 0, crits: 0, spells: 0, deaths: 0,
+        goldEarned: 0, chestsOpened: 0, bossesKilled: 0, talks: 0, trades: 0,
         upgrades: defaultUpgrades(),
         quests: defaultQuests(),
+        ach: defaultAchievements(),
         aura: false
       };
 
@@ -1634,6 +1692,12 @@
           if (FLAG_UPGRADES[k]) player.upgrades[k] = Math.min(1, player.upgrades[k]);
         }
         if (!player.quests || typeof player.quests !== 'object') player.quests = defaultQuests();
+        if (!player.ach || typeof player.ach !== 'object') player.ach = defaultAchievements();
+        if (typeof player.goldEarned !== 'number') player.goldEarned = Number(player.gold) || 0;
+        if (typeof player.chestsOpened !== 'number') player.chestsOpened = 0;
+        if (typeof player.bossesKilled !== 'number') player.bossesKilled = 0;
+        if (typeof player.talks !== 'number') player.talks = 0;
+        if (typeof player.trades !== 'number') player.trades = 0;
       }
       function recalcStats(full) {
         ensureUpgrades();
@@ -1663,7 +1727,11 @@
         return 1 + (player.upgrades.xp || 0) * 0.1;
       }
 
-      var quest = { stage: 0, guardKills: 0, goal: 8, bossKills: 0, bossGoal: BOSS_DEFS.length };
+      var quest = {
+        main: 0, mainProg: 0,
+        // legacy fields kept for compatibility
+        stage: 0, guardKills: 0, goal: 10, bossKills: 0, bossGoal: BOSS_DEFS.length
+      };
       var bossDead = [false, false, false];
       var enemies = [];
       var corpses = [];
@@ -1673,6 +1741,8 @@
       var interactables = [];
       var bossRef = null;
       var spawnTimer = 0;
+      var shopDiscount = 0; // скидка от торга, %
+      var talkedSet = {};
 
       var chestPositions = [[-9, 2], [16, -16], [-20, -12], [7, -45], [-6, -44]];
       // Часть сундуков содержит VIP-награды (одноразово, сохраняется по opened-флагу).
@@ -1759,7 +1829,7 @@
       }
       function makeVillager(role) {
         var g = new THREE.Group();
-        var color = role === 'merchant' ? 0x9a6a3c : (role === 'guard' ? 0x496f92 : 0x6b7f5a);
+        var color = role === 'merchant' ? 0x9a6a3c : (role === 'guard' ? 0x496f92 : (role === 'elder' ? 0x8a5aa8 : 0x6b7f5a));
         var cloth = new THREE.MeshStandardMaterial({ color: color, roughness: 0.9 });
         var skin = new THREE.MeshStandardMaterial({ color: 0xd7ad87, roughness: 0.85 });
         var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.29, 0.5, 3, 8), cloth);
@@ -1778,12 +1848,12 @@
         }
         return g;
       }
-      function spawnVillager(role, x, z) {
+      function spawnVillager(role, x, z, name) {
         var vis = makeVillager(role);
         vis.position.set(x, groundY(x, z), z);
         scene.add(vis);
         villagers.push({
-          role: role, group: vis, pos: new THREE.Vector3(x, 0, z),
+          role: role, name: name || role, group: vis, pos: new THREE.Vector3(x, 0, z),
           target: new THREE.Vector3(x, 0, z), wanderT: rand(1, 5),
           baseRot: rand(0, TAU)
         });
@@ -1839,11 +1909,13 @@
       scene.add(stall);
       interactables.push({ kind: 'shop', pos: new THREE.Vector3(stallX, 0, stallZ), group: stall });
 
-      spawnVillager('merchant', stallX, stallZ + 1.8);
-      spawnVillager('guard', VILLAGE.x - 4, VILLAGE.z + 5);
-      spawnVillager('guard', VILLAGE.x + 5, VILLAGE.z - 4);
-      for (var vi = 0; vi < 6; vi++) {
-        spawnVillager('villager', VILLAGE.x + rand(-15, 15), VILLAGE.z + rand(-14, 14));
+      spawnVillager('merchant', stallX, stallZ + 1.8, 'Марко Торговец');
+      spawnVillager('elder', VILLAGE.x - 6, VILLAGE.z - 2, 'Старейшина Эйра');
+      spawnVillager('guard', VILLAGE.x - 4, VILLAGE.z + 5, 'Страж Брин');
+      spawnVillager('guard', VILLAGE.x + 5, VILLAGE.z - 4, 'Страж Дорн');
+      var villNames = ['Лина', 'Ферн', 'Олли', 'Мира', 'Томас', 'Нора'];
+      for (var vi = 0; vi < villNames.length; vi++) {
+        spawnVillager('villager', VILLAGE.x + rand(-15, 15), VILLAGE.z + rand(-14, 14), villNames[vi]);
       }
 
       // Арены хранителей: видимые круги, обелиски и руны.
@@ -2134,27 +2206,33 @@
       }
 
       function spawnMiniBoss(du) {
-        var vis = makeEnemyMesh('shade');
-        var hpScale = 1 + Math.max(0, player.level - 3) * 0.05;
+        var kind = du.bossType || 'shade';
+        var vis = makeEnemyMesh(kind);
+        var hpScale = 1 + Math.max(0, player.level - 3) * 0.06;
+        var base = kind === 'golem'
+          ? { hp: 320, speed: 2.1, dmg: 20, xp: 140, gold: 120, range: 2.8, scale: 1.15 }
+          : (kind === 'orc'
+            ? { hp: 300, speed: 2.9, dmg: 22, xp: 150, gold: 130, range: 2.5, scale: 1.1 }
+            : { hp: 260, speed: 3.5, dmg: 17, xp: 110, gold: 95, range: 2.6, scale: 0.9 });
         var e = {
-          type: 'shade', name: 'Тень подземелья', vis: vis, group: vis.group, bar: vis.bar,
+          type: kind, name: du.bossName || 'Мини-босс', vis: vis, group: vis.group, bar: vis.bar,
           pos: new THREE.Vector3(du.ix, groundY(du.ix, du.iz), du.iz - 5),
           home: new THREE.Vector3(du.ix, groundY(du.ix, du.iz), du.iz - 5),
-          hp: 260 * hpScale, maxHp: 260 * hpScale,
-          speed: 3.5, dmg: 17 * hpScale, xp: 110, gold: 95,
-          aggro: 32, range: 2.6, attackCd: 1, windup: 0, flash: 0,
+          hp: base.hp * hpScale, maxHp: base.hp * hpScale,
+          speed: base.speed, dmg: base.dmg * hpScale, xp: base.xp, gold: base.gold,
+          aggro: 32, range: base.range, attackCd: 1, windup: 0, flash: 0,
           dead: false, deathT: 0, wanderT: 0, wanderDir: new THREE.Vector3(), hitCd: 0,
-          boss: true, bossKind: 'shade', bossIndex: -1, color: 0xa56bff,
+          boss: true, bossKind: kind, bossIndex: -1, color: du.bossColor || 0xa56bff,
           elite: true, noQuest: true, dungeon: du,
-          specialCd: rand(2, 3.5), phase2: false
+          specialCd: rand(2, 3.5), phase2: false, summoned: false
         };
-        vis.group.scale.setScalar(0.82);
+        vis.group.scale.setScalar(base.scale);
         vis.group.position.copy(e.pos);
         scene.add(vis.group);
         enemies.push(e);
-        ringEffect(e.pos, 0xa56bff, 5);
-        burst(new THREE.Vector3(e.pos.x, e.pos.y + 2, e.pos.z), 0xc9a2ff, 30, 5, 0.9, 0.12);
-        toast('ТЕНЬ ПОДЗЕМЕЛЬЯ ВЫШЛА НА СВЕТ!', 'red');
+        ringEffect(e.pos, e.color, 5);
+        burst(new THREE.Vector3(e.pos.x, e.pos.y + 2, e.pos.z), e.color, 30, 5, 0.9, 0.12);
+        toast((du.bossName || 'Мини-босс').toUpperCase() + ' ВЫХОДИТ НА БОЙ!', 'red');
         sound.boss();
         return e;
       }
@@ -2240,13 +2318,18 @@
         if (e.type === 'goblin_shaman') trackQuest('shamans', 1);
         if (e.type === 'skeleton') trackQuest('skeletons', 1);
         if (e.type === 'orc') trackQuest('orcs', 1);
+        if (e.type === 'wisp') trackQuest('wisps', 1);
+        if (e.type === 'raider') trackQuest('raiders', 1);
+        if (e.type === 'golem') trackQuest('golems', 1);
         var earned = Math.max(1, Math.round(e.gold * goldMultiplier()));
         player.gold += earned;
+        player.goldEarned = (player.goldEarned || 0) + earned;
         if (Math.random() < (e.boss ? 1 : 0.1)) player.potions++;
-        if (e.boss) { player.potions++; player.gold += 25; } // бонус за босса
+        if (e.boss) { player.potions++; player.gold += 25; player.goldEarned = (player.goldEarned || 0) + 25; }
         var pos = new THREE.Vector3(e.pos.x, e.pos.y + 1, e.pos.z);
         burst(pos, e.boss ? 0xff5f80 : (e.color || 0xffb46b), e.boss ? 60 : 16, e.boss ? 8 : 4.5, 0.9, e.boss ? 0.18 : 0.09);
         floater('+' + earned + ' зол.', pos, 'dmg');
+
         if (e.boss) {
           shake = 2;
           ringEffect(e.pos, e.color, 9);
@@ -2259,28 +2342,20 @@
               spawnDungeonReward(e.dungeon);
             }
           } else {
-            quest.bossKills++;
-            bossDead[e.bossIndex] = true;
-            if (quest.bossKills >= quest.bossGoal) {
-              quest.stage = 2;
-              toast('Все хранители пали!', 'gold');
-              setTimeout(function () { if (state === 'playing') showWin(); }, 1600);
-            } else {
-              toast('Хранитель повержен · ' + quest.bossKills + '/' + quest.bossGoal, 'gold');
-            }
+            if (e.bossIndex >= 0) bossDead[e.bossIndex] = true;
+            player.bossesKilled = (player.bossesKilled || 0) + 1;
+            quest.bossKills = player.bossesKilled;
+            toast('Хранитель повержен: ' + e.name + '!', 'gold');
+            // Следующий босс открывается по основной цепочке заданий.
+            if (e.bossKind === 'shade') advanceMain('boss0', 1);
+            else if (e.bossKind === 'ember') advanceMain('boss1', 1);
+            else if (e.bossKind === 'warden') advanceMain('boss2', 1);
           }
-        } else if (quest.stage === 0) {
-          quest.guardKills++;
-          if (quest.guardKills >= quest.goal) {
-            quest.stage = 1;
-            toast('Три хранителя пробудились в руинах!', 'red');
-            spawnAllBosses(true);
-            sound.boss();
-            shake = Math.max(shake, 1.3);
-          } else {
-            toast('Страж повержен · ' + quest.guardKills + '/' + quest.goal, 'cyan');
-          }
+        } else {
+          advanceMain('kills', 1);
         }
+        checkAchievements();
+        syncLegacyQuest();
         updateQuestUI();
       }
 
@@ -2310,6 +2385,87 @@
       }
       function trackQuest(id, amount) {
         setQuestProgress(id, (Number(player.quests[id]) || 0) + (amount || 1));
+      }
+
+      function achStat(id) {
+        if (id === 'kills') return player.kills || 0;
+        if (id === 'goldEarned') return player.goldEarned || 0;
+        if (id === 'chests') return player.chestsOpened || 0;
+        if (id === 'bossKills') return player.bossesKilled || 0;
+        if (id === 'spells') return player.spells || 0;
+        if (id === 'crits') return player.crits || 0;
+        if (id === 'level') return player.level || 1;
+        return 0;
+      }
+      function checkAchievements() {
+        if (!player.ach) player.ach = defaultAchievements();
+        for (var i = 0; i < ACHIEVEMENTS.length; i++) {
+          var a = ACHIEVEMENTS[i];
+          if (player.ach[a.id]) continue;
+          if (achStat(a.stat) >= a.goal) {
+            player.ach[a.id] = true;
+            player.gold += a.reward.gold || 0;
+            if (a.reward.potions) player.potions += a.reward.potions;
+            if (a.reward.xp) gainXp(a.reward.xp);
+            toast('Достижение: ' + a.name + '!', 'gold');
+            sound.level();
+          }
+        }
+      }
+
+      function currentMainQuest() { return MAIN_QUESTS[Math.min(quest.main, MAIN_QUESTS.length - 1)]; }
+      function mainQuestDone() { return quest.main >= MAIN_QUESTS.length; }
+      function syncLegacyQuest() {
+        quest.stage = quest.main >= 7 ? 2 : (quest.main >= 4 ? 1 : 0);
+        quest.guardKills = Math.min(quest.goal, player.kills || 0);
+        quest.bossKills = player.bossesKilled || 0;
+      }
+      function setMainProgress(value) {
+        if (mainQuestDone()) return;
+        var q = MAIN_QUESTS[quest.main];
+        quest.mainProg = Math.max(quest.mainProg, Math.floor(value));
+        if (quest.mainProg >= q.goal) {
+          quest.mainProg = 0;
+          quest.main++;
+          toast('Задание выполнено: ' + q.name, 'gold');
+          ringEffect(player.pos, 0x6be4ff, 3.6);
+          sound.level();
+          // Награда за этап истории.
+          player.gold += 80 + quest.main * 25;
+          gainXp(60 + quest.main * 20);
+          if (quest.main === 4) { spawnBoss('shade', false); }
+          if (quest.main === 5) { spawnBoss('ember', false); }
+          if (quest.main === 6) { spawnBoss('warden', false); }
+          if (quest.main >= MAIN_QUESTS.length) {
+            setTimeout(function () { if (state === 'playing') showWin(); }, 1400);
+          }
+        }
+        syncLegacyQuest();
+        updateQuestUI();
+      }
+      function advanceMain(type, amount) {
+        if (mainQuestDone()) return;
+        var q = MAIN_QUESTS[quest.main];
+        if (q.type !== type) return;
+        setMainProgress(quest.mainProg + (amount || 1));
+      }
+      function normalizeMainQuest() {
+        var guard = 0;
+        while (!mainQuestDone() && guard++ < 20) {
+          var q = MAIN_QUESTS[quest.main];
+          var done = false;
+          if (q.type === 'boss0' && bossDead[0]) done = true;
+          else if (q.type === 'boss1' && bossDead[1]) done = true;
+          else if (q.type === 'boss2' && bossDead[2]) done = true;
+          else if (q.type === 'dungeon' && dungeonCleared.some(function(v){return !!v;})) { quest.mainProg = q.goal; done = true; }
+          else if (q.type === 'chests' && (player.chestsOpened || 0) >= q.goal) { quest.mainProg = q.goal; done = true; }
+          else if (q.type === 'kills' && (player.kills || 0) >= q.goal) { quest.mainProg = q.goal; done = true; }
+          else if (q.type === 'talk' && (player.talks || 0) > 0 && quest.mainProg > 0) done = true;
+          else if (q.type === 'return' && (player.bossesKilled || 0) >= 3 && quest.mainProg > 0) done = true;
+          if (!done) break;
+          quest.main++; quest.mainProg = 0;
+        }
+        syncLegacyQuest();
       }
 
       function damageEnemy(e, amount, crit, kind) {
@@ -2472,7 +2628,165 @@
         updateHUD();
       }
 
+      var TRADER_GOODS = [
+        { id: 'potion', name: 'Зелье', icon: '🧪', price: 28, desc: '1 зелье исцеления' },
+        { id: 'potion5', name: 'Пачка зелий', icon: '⚗', price: 110, desc: '5 зелий со скидкой' },
+        { id: 'food', name: 'Пирог охотника', icon: '🥧', price: 35, desc: 'Сразу лечит 35% HP' },
+        { id: 'map', name: 'Совет проводника', icon: '🗺', price: 45, desc: 'Подскажет цель текущего задания' }
+      ];
+
+      function nearestVillager() {
+        var best = null, bestD = 3.2;
+        for (var i = 0; i < villagers.length; i++) {
+          var v = villagers[i];
+          var d = Math.hypot(player.pos.x - v.pos.x, player.pos.z - v.pos.z);
+          if (d < bestD) { bestD = d; best = v; }
+        }
+        return best;
+      }
+
+      function villagerGreeting(v) {
+        var mq = mainQuestDone() ? null : MAIN_QUESTS[quest.main];
+        if (v.role === 'elder') {
+          if (mainQuestDone()) return 'Ты спас Эмберфолл. Мир живёт, а дороги снова безопасны. Хочешь поторговаться или услышать совет?';
+          if (mq && mq.type === 'return') return 'Хранители пали! Эмберфолл свободен. Поговори со мной, чтобы завершить историю.';
+          return 'Приветствую, герой. ' + (mq ? 'Твоя цель: ' + mq.desc : 'Будь осторожен в руинах.');
+        }
+        if (v.role === 'merchant') return 'Свежие товары и честные цены. Ну… почти честные. Хочешь поторговаться?';
+        if (v.role === 'guard') return 'Я слежу за порядком. На дорогах опасно, но в деревне ты в безопасности.';
+        return pick([
+          'Говорят, в пепельных землях боссы стали сильнее. Береги зелья.',
+          'В морозной долине водятся големы и духи — там хорошая добыча.',
+          'Если нужен отдых, загляни к костру или купи пирог у торговца.',
+          'Некоторые сундуки светятся золотом — внутри редкие VIP-награды.'
+        ]);
+      }
+
+      function openTalk(v) {
+        if (!v) return;
+        panelOpen = 'talkPanel';
+        show('talkPanel');
+        releaseMouse();
+        var name = v.name || (v.role === 'merchant' ? 'Торговец' : (v.role === 'guard' ? 'Стражник' : 'Житель'));
+        $('talkName').textContent = name;
+        $('talkRole').textContent = v.role === 'elder' ? 'Старейшина деревни' : (v.role === 'merchant' ? 'Торговец' : (v.role === 'guard' ? 'Страж деревни' : 'Житель Эмберхолма'));
+        $('talkText').textContent = villagerGreeting(v);
+        var choices = $('talkChoices');
+        choices.innerHTML = '';
+
+        function addChoice(label, fn, cls) {
+          var b = document.createElement('button');
+          b.className = 'btn small ' + (cls || '');
+          b.textContent = label;
+          b.onclick = fn;
+          choices.appendChild(b);
+        }
+
+        addChoice('Поговорить', function () {
+          var progressed = false;
+          if (!talkedSet[v.name]) {
+            talkedSet[v.name] = true;
+            player.talks = (player.talks || 0) + 1;
+            trackQuest('talks', 1);
+            progressed = true;
+          }
+          if (v.role === 'elder') {
+            var before = quest.main;
+            advanceMain('talk', 1);
+            if (!mainQuestDone() && MAIN_QUESTS[quest.main] && MAIN_QUESTS[quest.main].type === 'return' && (player.bossesKilled || 0) >= 3) {
+              advanceMain('return', 1);
+            }
+            if (quest.main !== before) progressed = true;
+          }
+          checkAchievements();
+          $('talkText').textContent = villagerGreeting(v) + (progressed ? ' (Разговор продвинул ваше приключение.)' : '');
+          $('talkHint').textContent = progressed ? 'Разговор засчитан.' : 'Этот житель уже всё рассказал, но рад вас видеть.';
+          updateQuestUI(); updateHUD(); saveGame(true);
+        }, 'cyan');
+
+        function buyFromTrader(gid) {
+          var good = null;
+          for (var i = 0; i < TRADER_GOODS.length; i++) if (TRADER_GOODS[i].id === gid) { good = TRADER_GOODS[i]; break; }
+          if (!good) return;
+          var price = effectivePrice(good.price);
+          if (player.gold < price) { toast('Не хватает золота', 'red'); $('talkHint').textContent = 'Нужно ' + price + ' золота.'; return; }
+          player.gold -= price;
+          if (shopDiscount > 0 && !(NET && NET.getUser() && gameMode === 'online')) { shopDiscount = 0; }
+          if (gid === 'potion') { player.potions += 1; $('talkText').textContent = 'Держи зелье. Пусть оно спасёт тебя в бою.'; }
+          else if (gid === 'potion5') { player.potions += 5; $('talkText').textContent = 'Пять зелий — хороший запас для долгой дороги.'; }
+          else if (gid === 'food') {
+            var heal = Math.round(player.maxHp * 0.35);
+            player.hp = Math.min(player.maxHp, player.hp + heal);
+            $('talkText').textContent = 'Горячий пирог восстановил ' + heal + ' HP.';
+          } else if (gid === 'map') {
+            var mq = mainQuestDone() ? null : MAIN_QUESTS[quest.main];
+            var tip = 'Исследуй руины и подземелья — там много добычи.';
+            if (mq) {
+              if (mq.type === 'dungeon') tip = 'Подземелья отмечены фиолетовыми кругами на миникарте. Зачисти любое из них.';
+              else if (mq.type === 'chests') tip = 'Сундуки отмечены золотыми точками. VIP-сундуки сияют ярче.';
+              else if (mq.type === 'kills') tip = 'Охоться вокруг деревни и у руин, чтобы выполнить задание.';
+              else if (mq.type === 'boss0' || mq.type === 'boss1' || mq.type === 'boss2') tip = 'Арена текущего босса отмечена на миникарте цветным кругом. Иди готовым!';
+              else if (mq.type === 'return') tip = 'Вернись к старейшине Эйре в деревне Эмберхолм.';
+              else if (mq.type === 'talk') tip = 'Старейшина Эйра ждёт в деревне Эмберхолм.';
+            }
+            $('talkText').textContent = 'Проводник шепчет: ' + tip;
+          }
+          player.trades = (player.trades || 0) + 1;
+          trackQuest('trades', 1);
+          checkAchievements();
+          $('talkHint').textContent = 'Покупка совершена за ' + price + ' зол.';
+          toast('Покупка: ' + good.name, 'gold');
+          updateHUD(); updateQuestUI(); updateShopPanel(); saveGame(true);
+        }
+
+        if (v.role === 'merchant') {
+          addChoice('Торговаться (-цена)', function () {
+            if (player.tradesCooldown && playTime < player.tradesCooldown) {
+              $('talkHint').textContent = 'Торг пока недоступен. Попробуй чуть позже.';
+              return;
+            }
+            player.tradesCooldown = playTime + 90;
+            player.trades = (player.trades || 0) + 1;
+            trackQuest('trades', 1);
+            var roll = Math.random();
+            if (roll < 0.45) {
+              shopDiscount = Math.max(shopDiscount, 15);
+              $('talkText').textContent = 'Ладно, уговорил! Следующая покупка будет со скидкой 15%.';
+              toast('Скидка 15% получена!', 'gold');
+            } else if (roll < 0.75) {
+              var gift = randInt(10, 30);
+              player.gold += gift; player.goldEarned = (player.goldEarned || 0) + gift;
+              $('talkText').textContent = 'Торговец уступил и подарил тебе мелочь: +' + gift + ' золота.';
+              toast('+' + gift + ' золота', 'gold');
+            } else {
+              $('talkText').textContent = 'Цена не изменилась, но торговец поделился слухом: мини-боссы в подземельях дают хорошие награды.';
+            }
+            checkAchievements(); updateHUD(); updateQuestUI(); saveGame(true);
+          }, 'vip');
+          for (var gi = 0; gi < TRADER_GOODS.length; gi++) {
+            (function (good) {
+              addChoice(good.icon + ' ' + good.name + ' (' + effectivePrice(good.price) + 'g)', function () { buyFromTrader(good.id); }, '');
+            })(TRADER_GOODS[gi]);
+          }
+          addChoice('Открыть лавку', function () { closePanel(); openPanel('shopPanel'); });
+        } else if (v.role === 'elder') {
+          addChoice('Совет по заданию', function () {
+            var mq = mainQuestDone() ? null : MAIN_QUESTS[quest.main];
+            $('talkText').textContent = mq ? ('Старейшина: ' + mq.desc + (mq.hint ? ' ' + mq.hint : '')) : 'Старейшина: Ты уже сделал всё, герой. Отдыхай или исследуй мир.';
+            $('talkHint').textContent = 'Главная цель обновлена в журнале (Tab).';
+          }, 'vip');
+        }
+
+        addChoice('Уйти', function () { closePanel(); });
+
+        $('talkHint').textContent = 'Совет: торговля и разговоры помогают выполнять задания.';
+      }
+
       function interact() {
+        // Сначала разговор с жителем.
+        var v = nearestVillager();
+        if (v) { openTalk(v); return; }
+
         var best = null, bestD = 3.5;
         for (var i = 0; i < interactables.length; i++) {
           var it = interactables[i];
@@ -2494,8 +2808,11 @@
           var g = Math.round((best.reward || randInt(24, 58)) * goldMultiplier());
           var potionFound = Math.random() < 0.45;
           player.gold += g;
+          player.goldEarned = (player.goldEarned || 0) + g;
           if (potionFound) player.potions++;
+          player.chestsOpened = (player.chestsOpened || 0) + 1;
           trackQuest('chests', 1);
+          advanceMain('chests', 1);
           var lootMsg = '';
           if (best.vipLoot) {
             var vid = best.vipLoot;
@@ -2503,6 +2820,7 @@
             if (already) {
               var comp = 120;
               player.gold += comp;
+              player.goldEarned = (player.goldEarned || 0) + comp;
               lootMsg = ' · VIP-награда уже была, компенсация +' + comp + ' зол.';
             } else {
               player.upgrades[vid] = 1;
@@ -2518,6 +2836,7 @@
             var di = DUNGEONS.indexOf(best.dungeon);
             if (di >= 0) dungeonCleared[di] = true;
             trackQuest('dungeons', 1);
+            advanceMain('dungeon', 1);
             toast('Награда подземелья: +' + g + ' золота' + (potionFound ? ' и зелье' : '') + lootMsg, 'gold');
           } else {
             toast('Сундук: +' + g + ' золота' + (potionFound ? ' и зелье' : '') + lootMsg, 'gold');
@@ -2525,6 +2844,7 @@
           burst(new THREE.Vector3(best.pos.x, best.pos.y + 0.8, best.pos.z), 0xe7c37a, 22, 3.5, 0.9, 0.09);
           sound.open();
           updateShopPanel();
+          checkAchievements();
         } else if (best.kind === 'shop') {
           openPanel('shopPanel');
           return;
@@ -2994,7 +3314,7 @@
         var aliveNormals = 0;
         for (var i = 0; i < enemies.length; i++) if (!enemies[i].dead && !enemies[i].boss) aliveNormals++;
         var cap = 12 + Math.min(4, player.level);
-        if (spawnTimer <= 0 && aliveNormals < cap && quest.stage < 2) {
+        if (spawnTimer <= 0 && aliveNormals < cap && state === 'playing') {
           spawnTimer = rand(2.8, 5.2);
           var a = rand(0, TAU), radius = rand(20, 46);
           var x = player.pos.x + Math.cos(a) * radius;
@@ -3149,28 +3469,33 @@
         if (textId) $(textId).textContent = Math.max(0, Math.ceil(val)) + ' / ' + Math.round(max);
       }
       function updateQuestUI() {
-        var names = ['Очистить поляну', 'Победить трёх хранителей', 'Поляна спасена'];
-        var descs = [
-          'Уничтожьте 8 стражей руин, чтобы разбудить хранителей.',
-          'Тень чащи, Пепельный голем и Древний страж разбросаны по руинам. Найдите и победите всех.',
-          'Все хранители пали. Исследуйте окрестности или начните новый поход.'
-        ];
-        $('questName').textContent = names[quest.stage];
-        $('questDesc').textContent = descs[quest.stage];
-        var cur = quest.stage === 0 ? quest.guardKills : (quest.stage === 1 ? quest.bossKills : quest.bossGoal);
-        var max = quest.stage === 0 ? quest.goal : quest.bossGoal;
+        syncLegacyQuest();
+        var mq = currentMainQuest();
+        var doneAllMain = mainQuestDone();
+        $('questName').textContent = doneAllMain ? 'Эмберфолл спасён' : mq.name;
+        $('questDesc').textContent = doneAllMain
+          ? 'Главная история завершена. Можно продолжать странствие, выполнять задания и охотиться на мини-боссов.'
+          : mq.desc;
+        var cur = doneAllMain ? 1 : quest.mainProg;
+        var max = doneAllMain ? 1 : mq.goal;
         $('questFill').style.width = clamp(cur / max * 100, 0, 100) + '%';
-        $('questCount').textContent = quest.stage === 0
-          ? (quest.guardKills + ' / ' + quest.goal)
-          : (quest.stage === 1 ? (quest.bossKills + ' / ' + quest.bossGoal + ' хранителей') : 'Выполнено');
-        var j1 = $('jQuest1');
-        j1.className = 'journalEntry' + (quest.stage > 0 ? ' done' : '');
-        $('jQuest1Count').textContent = quest.stage > 0 ? '(выполнено)' : '(' + quest.guardKills + '/' + quest.goal + ')';
-        $('jQuest2').className = 'journalEntry' + (quest.stage > 1 ? ' done' : '');
-        $('jQuest2Count').textContent = quest.stage === 1 ? '(' + quest.bossKills + '/' + quest.bossGoal + ')' : '';
-        $('jDungeonCount').textContent = dungeonCleared[0] ? '(зачищено)' : '(mini-босс жив)';
+        $('questCount').textContent = doneAllMain ? 'Выполнено' : (cur + ' / ' + max);
 
-        // Дополнительные задания: прогресс и награды в журнале.
+        // Основная история
+        var mainHtml = '';
+        for (var mi = 0; mi < MAIN_QUESTS.length; mi++) {
+          var m = MAIN_QUESTS[mi];
+          var mDone = mi < quest.main;
+          var mActive = mi === quest.main;
+          var prog = mDone ? m.goal : (mActive ? quest.mainProg : 0);
+          mainHtml += '<div class="journalEntry' + (mDone ? ' done' : '') + '">' +
+            '<b>' + (mDone ? '✓ ' : (mActive ? '▶ ' : '• ')) + m.name + '</b> · ' + prog + '/' + m.goal +
+            '<br>' + m.desc + '</div>';
+        }
+        var mainList = $('mainQuestList');
+        if (mainList) mainList.innerHTML = mainHtml;
+
+        // Дополнительные задания
         var sideHtml = '', nextText = '';
         for (var i = 0; i < SIDE_QUESTS.length; i++) {
           var sq = SIDE_QUESTS[i];
@@ -3187,8 +3512,23 @@
         if (sideList) sideList.innerHTML = sideHtml || '<div class="journalEntry done">Пока нет доступных заданий.</div>';
         var sideLine = $('sideQuestLine');
         if (sideLine) sideLine.textContent = nextText || 'Все дополнительные задания выполнены!';
+
+        // Достижения
+        var achHtml = '';
+        var achDone = 0;
+        for (var ai = 0; ai < ACHIEVEMENTS.length; ai++) {
+          var a = ACHIEVEMENTS[ai];
+          var unlocked = !!(player.ach && player.ach[a.id]);
+          var stat = achStat(a.stat);
+          if (unlocked) achDone++;
+          achHtml += '<div class="journalEntry' + (unlocked ? ' done' : '') + '"><b>' + (unlocked ? '🏆 ' : '🔒 ') + a.name +
+            '</b> · ' + Math.min(stat, a.goal) + '/' + a.goal + '<br>' + a.desc + '</div>';
+        }
+        var achList = $('achList');
+        if (achList) achList.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Открыто: ' + achDone + '/' + ACHIEVEMENTS.length + '</div>' + achHtml;
       }
       function updateHUD() {
+        checkAchievements();
         setBar('hpFill', player.hp, player.maxHp, 'hpText');
         setBar('mpFill', player.mp, player.maxMp, 'mpText');
         setBar('spFill', player.stamina, player.maxStamina, 'spText');
@@ -3213,7 +3553,7 @@
           if (bd2 < nearDist) { nearDist = bd2; nearBoss = be; }
         }
         bossRef = nearBoss;
-        var showBoss = !!nearBoss && nearDist < 52 && (nearBoss.bossIndex >= 0 ? quest.stage === 1 : true);
+        var showBoss = !!nearBoss && nearDist < 52;
         $('bossPanel').classList.toggle('hidden', !showBoss);
         if (showBoss) {
           var bdef = (nearBoss.bossIndex >= 0 ? BOSS_DEFS[nearBoss.bossIndex] : null);
@@ -3242,7 +3582,17 @@
           var dd = Math.hypot(player.pos.x - o.pos.x, player.pos.z - o.pos.z);
           if (dd < bestD) { bestD = dd; it = o; }
         }
-        $('interact').classList.toggle('hidden', !it);
+        var nv = nearestVillager();
+        var interactEl = $('interact');
+        if (nv) {
+          interactEl.textContent = 'E — поговорить: ' + (nv.name || 'житель');
+          interactEl.classList.remove('hidden');
+        } else if (it) {
+          interactEl.textContent = it.kind === 'shop' ? 'E — открыть лавку' : (it.kind === 'dungeonEnter' ? 'E — войти в подземелье' : (it.kind === 'dungeonExit' ? 'E — выйти из подземелья' : 'E — взаимодействовать'));
+          interactEl.classList.remove('hidden');
+        } else {
+          interactEl.classList.add('hidden');
+        }
       }
       function updateCharPanel() {
         $('cLevel').textContent = player.level;
@@ -3354,13 +3704,20 @@
         $('shopGold').textContent = player.gold;
       }
 
+      function effectivePrice(price) {
+        if (shopDiscount > 0 && !(NET && NET.getUser() && gameMode === 'online')) return Math.max(1, Math.floor(price * (100 - shopDiscount) / 100));
+        return price;
+      }
+
       function buyItem(id) {
         var item = null;
         for (var i = 0; i < SHOP_ITEMS.length; i++) if (SHOP_ITEMS[i].id === id) { item = SHOP_ITEMS[i]; break; }
         if (!item) return;
         if (!gear.owned[id]) {
-          if (player.gold < item.price) { toast('Не хватает золота', 'red'); return; }
-          player.gold -= item.price;
+          var price = effectivePrice(item.price);
+          if (player.gold < price) { toast('Не хватает золота', 'red'); return; }
+          player.gold -= price;
+          if (shopDiscount > 0 && !(NET && NET.getUser() && gameMode === 'online')) { shopDiscount = 0; toast('Скидка применена!', 'gold'); }
           gear.owned[id] = true;
           sound.open();
         }
@@ -3465,9 +3822,10 @@
           toast('Силы уже полны', 'cyan');
           return;
         }
-        if (player.gold < item.price) { toast('Не хватает золота', 'red'); return; }
-
         var onlinePurchase = !!(NET && NET.getUser() && gameMode === 'online' && NET.isConnected());
+        var price = onlinePurchase ? item.price : effectivePrice(item.price);
+        if (player.gold < price) { toast('Не хватает золота', 'red'); return; }
+
         if (onlinePurchase) {
           setCloudStatus('☁ Покупка на сервере…');
           NET.saveCloud(buildSaveData()).then(function () {
@@ -3515,13 +3873,14 @@
           return;
         }
 
-        player.gold -= item.price;
+        player.gold -= price;
         var text = applySpendLocal(item);
         if (!text) {
-          player.gold += item.price;
+          player.gold += price;
           toast('Нельзя применить', 'red');
           return;
         }
+        if (shopDiscount > 0) { shopDiscount = 0; toast('Скидка применена!', 'gold'); }
         toast(text, 'gold');
         recalcStats(false);
         updateShopPanel(); updateInvPanel(); updateHUD();
@@ -3587,14 +3946,15 @@
           mmCtx.fillRect(vp.x - 4, vp.y - 4, 8, 8);
         }
 
-        // Подземелье.
-        if (DUNGEONS[0]) {
-          var du = DUNGEONS[0];
-          dot(du.ex, du.ez, '#c08aff', 5);
+        // Подземелья.
+        for (var dgi = 0; dgi < DUNGEONS.length; dgi++) {
+          var du = DUNGEONS[dgi];
+          var dcol = dungeonCleared[dgi] ? '#8a7a99' : '#c08aff';
+          dot(du.ex, du.ez, dcol, 4.5);
           var dp = w2m(du.ex, du.ez);
           if (onMap(dp)) {
-            mmCtx.strokeStyle = '#c08aff'; mmCtx.lineWidth = 1.5;
-            mmCtx.beginPath(); mmCtx.arc(dp.x, dp.y, 7, 0, TAU); mmCtx.stroke();
+            mmCtx.strokeStyle = dcol; mmCtx.lineWidth = 1.2;
+            mmCtx.beginPath(); mmCtx.arc(dp.x, dp.y, 6, 0, TAU); mmCtx.stroke();
           }
         }
 
@@ -3670,13 +4030,17 @@
       function buildSaveData() {
         ensureUpgrades();
         return {
-          v: 5, level: player.level, xp: player.xp, xpNext: player.xpNext,
+          v: 6, level: player.level, xp: player.xp, xpNext: player.xpNext,
           str: player.str, agi: player.agi, int: player.int, skillPoints: player.skillPoints,
           hp: player.hp, mp: player.mp, gold: player.gold, potions: player.potions,
           kills: player.kills, crits: player.crits, spells: player.spells, deaths: player.deaths,
+          goldEarned: player.goldEarned || 0, chestsOpened: player.chestsOpened || 0,
+          bossesKilled: player.bossesKilled || 0, talks: player.talks || 0, trades: player.trades || 0,
+          mainQuest: quest.main, mainProg: quest.mainProg,
           questStage: quest.stage, guardKills: quest.guardKills,
           bossKills: quest.bossKills, bossDead: bossDead,
           sideQuests: player.quests,
+          ach: player.ach,
           x: player.pos.x, z: player.pos.z,
           chests: interactables.filter(function (o) { return o.kind === 'chest'; }).map(function (o) { return o.opened ? 1 : 0; }),
           playTime: playTime,
@@ -3725,7 +4089,7 @@
       function loadGame() {
         try {
           var d = JSON.parse(localStorage.getItem(SAVE_KEY));
-          if (d.v !== 1 && d.v !== 2 && d.v !== 3 && d.v !== 4 && d.v !== 5) throw new Error('bad save');
+          if (d.v !== 1 && d.v !== 2 && d.v !== 3 && d.v !== 4 && d.v !== 5 && d.v !== 6) throw new Error('bad save');
           player.level = Number(d.level) || 1; player.xp = d.xp || 0; player.xpNext = d.xpNext || 60;
           player.str = Number(d.str) || 10; player.agi = Number(d.agi) || 8; player.int = Number(d.int) || 10;
           player.skillPoints = d.skillPoints || 0;
@@ -3771,17 +4135,42 @@
           quest.stage = d.questStage || 0; quest.guardKills = d.guardKills || 0;
           quest.bossKills = d.bossKills || 0;
           for (var bi = 0; bi < bossDead.length; bi++) bossDead[bi] = d.bossDead ? !!d.bossDead[bi] : false;
-          if (quest.stage === 1) {
-            // Восстанавливаем живых хранителей из сохранения
-            for (var er = enemies.length - 1; er >= 0; er--) {
-              if (enemies[er].boss) {
-                scene.remove(enemies[er].group);
-                disposeGeometries(enemies[er].group);
-                enemies.splice(er, 1);
-              }
+          for (var dci = 0; dci < DUNGEONS.length; dci++) if (dci >= dungeonCleared.length) dungeonCleared.push(false);
+          player.goldEarned = Number(d.goldEarned) || (Number(d.gold) || 0);
+          player.chestsOpened = Number(d.chestsOpened) || 0;
+          player.bossesKilled = Number(d.bossesKilled) || quest.bossKills || bossDead.filter(Boolean).length;
+          player.talks = Number(d.talks) || 0;
+          player.trades = Number(d.trades) || 0;
+          player.ach = defaultAchievements();
+          if (d.ach) {
+            for (var ai = 0; ai < ACHIEVEMENTS.length; ai++) {
+              var aid = ACHIEVEMENTS[ai].id;
+              if (d.ach[aid]) player.ach[aid] = true;
             }
-            spawnAllBosses(true);
           }
+          // Новая основная цепочка (v6) или миграция со старых сохранений.
+          if (typeof d.mainQuest === 'number') {
+            quest.main = clamp(Math.floor(d.mainQuest), 0, MAIN_QUESTS.length);
+            quest.mainProg = Math.max(0, Math.floor(Number(d.mainProg) || 0));
+          } else {
+            // Миграция v5: stage 0 -> по убийствам, stage 1 -> перед боссами, stage 2 -> финал.
+            if (quest.stage >= 2) { quest.main = MAIN_QUESTS.length; quest.mainProg = 0; }
+            else if (quest.stage === 1) { quest.main = 4; quest.mainProg = 0; }
+            else { quest.main = (quest.guardKills >= quest.goal ? 2 : 1); quest.mainProg = Math.min(10, quest.guardKills || 0); }
+          }
+          normalizeMainQuest();
+          // Восстанавливаем текущего босса (только одного).
+          for (var er = enemies.length - 1; er >= 0; er--) {
+            if (enemies[er].boss) {
+              scene.remove(enemies[er].group);
+              disposeGeometries(enemies[er].group);
+              enemies.splice(er, 1);
+            }
+          }
+          if (quest.main === 4 && !bossDead[0]) spawnBoss('shade', true);
+          if (quest.main === 5 && !bossDead[1]) spawnBoss('ember', true);
+          if (quest.main === 6 && !bossDead[2]) spawnBoss('warden', true);
+          checkAchievements();
           player.pos.set(d.x, groundY(d.x, d.z), d.z);
           playTime = d.playTime || 0;
           if (d.chests) {
@@ -3791,6 +4180,8 @@
               chests[i].lid.rotation.x = chests[i].opened ? -1.9 : 0;
             }
           }
+          updateHUD();
+          updateQuestUI();
           return true;
         } catch (e) {
           toast('Сохранение повреждено', 'red');
@@ -3802,18 +4193,26 @@
         player.str = 10; player.agi = 8; player.int = 10; player.skillPoints = 0;
         player.upgrades = defaultUpgrades();
         player.quests = defaultQuests();
+        player.ach = defaultAchievements();
         player.aura = false;
         recalcStats(true);
         player.gold = 25; player.potions = 3;
         player.kills = 0; player.crits = 0; player.spells = 0; player.deaths = 0;
+        player.goldEarned = 0; player.chestsOpened = 0; player.bossesKilled = 0; player.talks = 0; player.trades = 0;
         player.pos.set(0, groundY(0, 12), 12);
         player.vel.set(0, 0, 0);
+        quest.main = 0; quest.mainProg = 0;
         quest.stage = 0; quest.guardKills = 0; quest.bossKills = 0;
         for (var bk = 0; bk < bossDead.length; bk++) bossDead[bk] = false;
         gear.owned = defaultGear().owned; gear.weapon = 'sword'; gear.armor = 'cloak';
         for (var dci = 0; dci < dungeonCleared.length; dci++) dungeonCleared[dci] = false;
         activeDungeon = null;
         playTime = 0;
+        shopDiscount = 0;
+        talkedSet = {};
+        player.tradesCooldown = 0;
+        updateHUD();
+        updateQuestUI();
         for (var i = enemies.length - 1; i >= 0; i--) {
           scene.remove(enemies[i].group);
           disposeGeometries(enemies[i].group);
