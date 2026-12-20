@@ -48,13 +48,59 @@
       var canvas = $('view');
       canvas.tabIndex = 0; // чтобы клавиатура всегда попадала в игру, а не на кнопку меню
       var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.15;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      // Качество графики: 0 — экономное, 1 — высокое, 2 — 4K (до 3840×2160).
+      var QUALITY_KEY = 'emberfall_quality';
+      var QUALITY_NAMES = ['Экономное', 'Высокое', '4K'];
+      var quality = 1;
+      try {
+        var savedQuality = parseInt(localStorage.getItem(QUALITY_KEY), 10);
+        if (savedQuality === 0 || savedQuality === 1 || savedQuality === 2) quality = savedQuality;
+      } catch (e) {}
+
+      function applyQuality(q, quiet) {
+        quality = q;
+        var w = window.innerWidth, h = window.innerHeight;
+        var dpr = window.devicePixelRatio || 1;
+        var ratio, shadowSize;
+        if (q === 0) {
+          ratio = 1;
+          shadowSize = 0;
+        } else if (q === 2) {
+          // 4K: на FullHD — 2× суперсэмплинг, на 4K-мониторе — нативный пиксель.
+          var fit = Math.min(3840 / Math.max(1, w), 2160 / Math.max(1, h));
+          ratio = Math.min(3, Math.max(dpr, fit));
+          shadowSize = 4096;
+        } else {
+          ratio = Math.min(dpr, 2);
+          shadowSize = 2048;
+        }
+        renderer.setPixelRatio(ratio);
+        renderer.setSize(w, h);
+        renderer.shadowMap.enabled = shadowSize > 0;
+        if (shadowSize && sun.shadow.mapSize.x !== shadowSize) {
+          sun.shadow.mapSize.set(shadowSize, shadowSize);
+          if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+        }
+        if (composer) {
+          composer.setPixelRatio(ratio);
+          composer.setSize(w, h);
+        }
+        var btnQuality = $('btnQuality');
+        if (btnQuality) btnQuality.textContent = 'Качество: ' + QUALITY_NAMES[q];
+        try { localStorage.setItem(QUALITY_KEY, String(q)); } catch (e) {}
+        if (!quiet) {
+          toast(q === 0 ? 'Экономное качество: тени и bloom выключены' :
+                q === 1 ? 'Высокое качество: тени и bloom включены' :
+                '4K: рендер до 3840×2160, тени 4096px', 'cyan');
+        }
+      }
 
       var scene = new THREE.Scene();
       scene.fog = new THREE.FogExp2(0x26394b, 0.018);
@@ -825,8 +871,148 @@
         return { group: g, parts: { armL: armL, armR: armR, legL: legL, legR: legR, cloak: cloak, sword: sword, emblem: emblem } };
       }
 
+      // Гоблины, орки и скелеты — детализированные гуманоидные мобы.
+      function makeHumanoidMobMesh(type) {
+        var g = new THREE.Group();
+        var parts = {};
+        var core, glowMat;
+        var orc = type === 'orc';
+        var undead = type === 'skeleton';
+        var archer = type === 'goblin_archer';
+        var shaman = type === 'goblin_shaman';
+
+        var skin = undead
+          ? new THREE.MeshStandardMaterial({ color: 0xdad6c3, roughness: 0.85, flatShading: true })
+          : new THREE.MeshStandardMaterial({ color: orc ? 0x6b8f4c : 0x74a64e, roughness: 0.9, flatShading: true });
+        var cloth = new THREE.MeshStandardMaterial({ color: undead ? 0x4b4438 : (shaman ? 0x5c456e : 0x6a4630), roughness: 1, flatShading: true });
+        var iron = new THREE.MeshStandardMaterial({ color: 0x5a6066, metalness: 0.7, roughness: 0.45 });
+        var wood = new THREE.MeshStandardMaterial({ color: 0x5e432c, roughness: 1 });
+        glowMat = new THREE.MeshStandardMaterial({
+          color: undead ? 0x8ce8ff : (shaman ? 0x9dff9a : (archer ? 0xffd27a : 0xffd06b)),
+          emissive: undead ? 0x2a7fa8 : (shaman ? 0x2fa64c : 0xb06016),
+          emissiveIntensity: 2.6, roughness: 0.2
+        });
+
+        core = mesh(new THREE.CapsuleGeometry(orc ? 0.46 : 0.3, orc ? 0.72 : 0.5, 4, 9), undead ? cloth : skin);
+        core.position.y = orc ? 1.3 : 1.05;
+        g.add(core);
+
+        if (undead) {
+          // Рёбра и позвоночник вместо сплошного торса.
+          for (var rb = 0; rb < 4; rb++) {
+            var rib = mesh(new THREE.TorusGeometry(0.34 - rb * 0.03, 0.045, 5, 12, Math.PI), skin);
+            rib.position.y = 1.3 - rb * 0.17;
+            rib.rotation.x = Math.PI / 2;
+            rib.rotation.z = Math.PI;
+            g.add(rib);
+          }
+          var spine = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.95, 6), skin);
+          spine.position.y = 1.05; g.add(spine);
+        } else {
+          var belt = mesh(new THREE.BoxGeometry(orc ? 0.98 : 0.66, 0.18, 0.45), cloth);
+          belt.position.y = orc ? 0.95 : 0.74; g.add(belt);
+          var skirt = mesh(new THREE.ConeGeometry(orc ? 0.64 : 0.44, orc ? 0.6 : 0.42, 7, 1, true), cloth);
+          skirt.position.y = orc ? 0.72 : 0.55; g.add(skirt);
+        }
+
+        var headY = orc ? 2.18 : 1.68;
+        var head = mesh(new THREE.IcosahedronGeometry(orc ? 0.42 : 0.3, undead ? 1 : 1), skin);
+        head.position.y = headY;
+        head.scale.set(1, undead ? 1.05 : 0.95, undead ? 1 : 1.05);
+        g.add(head);
+
+        if (undead) {
+          var jaw = mesh(new THREE.BoxGeometry(0.34, 0.1, 0.26), skin);
+          jaw.position.set(0, headY - 0.24, 0.12); g.add(jaw);
+        } else {
+          for (var ear = -1; ear <= 1; ear += 2) {
+            var e0 = mesh(new THREE.ConeGeometry(orc ? 0.16 : 0.14, orc ? 0.34 : 0.4, 5), skin);
+            e0.position.set(ear * (orc ? 0.42 : 0.31), headY + 0.04, 0);
+            e0.rotation.z = ear * -1.25;
+            g.add(e0);
+          }
+          var nose = mesh(new THREE.ConeGeometry(0.09, 0.3, 5), skin);
+          nose.position.set(0, headY - 0.04, orc ? 0.42 : 0.31);
+          nose.rotation.x = Math.PI / 2; g.add(nose);
+        }
+        for (var eye = -1; eye <= 1; eye += 2) {
+          var socket = mesh(new THREE.SphereGeometry(undead ? 0.09 : 0.07, 8, 8), undead ? new THREE.MeshBasicMaterial({ color: 0x101014 }) : skin);
+          socket.position.set(eye * (orc ? 0.16 : 0.12), headY + 0.05, orc ? 0.38 : 0.27);
+          g.add(socket);
+          var pupil = mesh(new THREE.SphereGeometry(0.045, 8, 8), glowMat);
+          pupil.position.set(eye * (orc ? 0.16 : 0.12), headY + 0.05, orc ? 0.42 : 0.31);
+          g.add(pupil);
+        }
+        if (orc) {
+          for (var tusk = -1; tusk <= 1; tusk += 2) {
+            var tk = mesh(new THREE.ConeGeometry(0.07, 0.26, 5), new THREE.MeshStandardMaterial({ color: 0xe8dfc6, roughness: 0.7 }));
+            tk.position.set(tusk * 0.19, headY - 0.24, 0.32);
+            tk.rotation.x = Math.PI; g.add(tk);
+          }
+          for (var pad = -1; pad <= 1; pad += 2) {
+            var sh = mesh(new THREE.DodecahedronGeometry(0.32, 0), iron);
+            sh.position.set(pad * 0.6, 2.0, 0); sh.scale.y = 0.7; g.add(sh);
+          }
+        }
+        if (shaman) {
+          for (var f = -1; f <= 1; f++) {
+            var feather = mesh(new THREE.ConeGeometry(0.055, 0.4, 5),
+              new THREE.MeshStandardMaterial({ color: f === 0 ? 0xe0b0ff : 0x6fc9a0, roughness: 0.9 }));
+            feather.position.set(f * 0.13, headY + 0.35, -0.08);
+            feather.rotation.z = f * 0.35; g.add(feather);
+          }
+        }
+
+        var bodyScale = orc ? 1.55 : 1;
+        parts.legL = limbMesh(-0.17 * bodyScale, 0.72 * (orc ? 1.12 : 1), orc ? 0.14 : 0.095, orc ? 0.36 : 0.28, undead ? skin : cloth, g);
+        parts.legR = limbMesh(0.17 * bodyScale, 0.72 * (orc ? 1.12 : 1), orc ? 0.14 : 0.095, orc ? 0.36 : 0.28, undead ? skin : cloth, g);
+        parts.armL = limbMesh(-0.38 * bodyScale, (orc ? 1.95 : 1.32), orc ? 0.13 : 0.085, orc ? 0.42 : 0.32, skin, g);
+        parts.armR = limbMesh(0.38 * bodyScale, (orc ? 1.95 : 1.32), orc ? 0.13 : 0.085, orc ? 0.42 : 0.32, skin, g);
+
+        if (undead || type === 'goblin' || orc) {
+          var weapon = new THREE.Group();
+          if (orc) {
+            var haft = mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.35, 6), wood); weapon.add(haft);
+            var axeHead = mesh(new THREE.BoxGeometry(0.58, 0.4, 0.1), iron);
+            axeHead.position.y = 0.55; weapon.add(axeHead);
+          } else {
+            var blade = mesh(new THREE.BoxGeometry(0.09, undead ? 0.85 : 0.6, 0.045), iron);
+            blade.position.y = -(undead ? 0.42 : 0.3); weapon.add(blade);
+            var guard = mesh(new THREE.BoxGeometry(0.28, 0.06, 0.08), wood);
+            guard.position.y = -0.05; weapon.add(guard);
+          }
+          weapon.position.y = -0.4; weapon.rotation.x = -0.35;
+          parts.armR.add(weapon);
+          parts.weapon = weapon;
+        } else if (archer) {
+          var bow = new THREE.Group();
+          var arc = mesh(new THREE.TorusGeometry(0.42, 0.035, 6, 18, Math.PI * 1.35), wood);
+          arc.rotation.z = -Math.PI * 0.18; bow.add(arc);
+          var string = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.78, 4), new THREE.MeshBasicMaterial({ color: 0xd8d0ae }));
+          string.position.x = 0.16; bow.add(string);
+          bow.position.set(0, -0.35, 0.18); parts.armL.add(bow); parts.bow = bow;
+          var quiver = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.5, 6), cloth);
+          quiver.position.set(0.28, 1.35, -0.3); quiver.rotation.z = 0.4; g.add(quiver);
+        } else if (shaman) {
+          var staff = new THREE.Group();
+          var rod = mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.8, 6), wood); staff.add(rod);
+          var skullTop = mesh(new THREE.SphereGeometry(0.16, 8, 8), new THREE.MeshStandardMaterial({ color: 0xe6e0cb, roughness: 0.8 }));
+          skullTop.position.y = 0.96; staff.add(skullTop);
+          var orb = mesh(new THREE.OctahedronGeometry(0.14, 0), glowMat); orb.position.y = 1.16; staff.add(orb);
+          staff.position.y = -0.35; parts.armR.add(staff); parts.staff = staff;
+        }
+
+        var bar = makeHealthBar(orc ? 2.2 : 1.4);
+        bar.position.y = orc ? 3.2 : 2.4;
+        g.add(bar);
+        return { group: g, parts: parts, core: core, glowMat: glowMat, bar: bar };
+      }
+
       function makeEnemyMesh(type) {
         if (type === 'shade' || type === 'ember' || type === 'warden') return makeBossMesh(type);
+        if (type === 'goblin' || type === 'goblin_archer' || type === 'goblin_shaman' || type === 'orc' || type === 'skeleton') {
+          return makeHumanoidMobMesh(type);
+        }
         var g = new THREE.Group();
         var parts = {};
         var core, glowMat;
@@ -1581,9 +1767,14 @@
       // Враги
       // ------------------------------------------------------------------
       var ENEMY_TYPES = {
-        wisp:   { name: 'Светляк-дух',   hp: 42,  speed: 3.1, dmg: 8,  xp: 16, gold: 6,  aggro: 15, range: 1.7, scale: 1 },
-        raider: { name: 'Разбойник',     hp: 66,  speed: 3.4, dmg: 12, xp: 24, gold: 11, aggro: 14, range: 2.0, scale: 1 },
-        golem:  { name: 'Каменный голем', hp: 120, speed: 1.9, dmg: 19, xp: 45, gold: 20, aggro: 12, range: 2.4, scale: 1 }
+        wisp:          { name: 'Светляк-дух',     hp: 42,  speed: 3.1, dmg: 8,  xp: 16, gold: 6,  aggro: 15, range: 1.7, scale: 1,    color: 0x8de8ff },
+        goblin:        { name: 'Гоблин-воин',     hp: 54,  speed: 3.7, dmg: 10, xp: 20, gold: 9,  aggro: 18, range: 1.8, scale: 1,    color: 0x9dd866 },
+        goblin_archer: { name: 'Гоблин-лучник',   hp: 40,  speed: 3.0, dmg: 9,  xp: 23, gold: 10, aggro: 21, range: 12,  scale: 1,    color: 0xffd27a, ranged: true },
+        goblin_shaman: { name: 'Гоблин-шаман',    hp: 50,  speed: 2.6, dmg: 11, xp: 30, gold: 15, aggro: 19, range: 11,  scale: 1,    color: 0x8cff9a, ranged: true, heal: 22 },
+        skeleton:      { name: 'Скелет',          hp: 72,  speed: 3.3, dmg: 13, xp: 27, gold: 12, aggro: 16, range: 2.0, scale: 1,    color: 0xe6e2d0 },
+        raider:        { name: 'Разбойник',       hp: 66,  speed: 3.4, dmg: 12, xp: 24, gold: 11, aggro: 14, range: 2.0, scale: 1,    color: 0xffb46b },
+        orc:           { name: 'Орк-берсерк',     hp: 155, speed: 2.7, dmg: 21, xp: 55, gold: 26, aggro: 17, range: 2.4, scale: 1.15, color: 0x8fbf62, charge: true },
+        golem:         { name: 'Каменный голем',  hp: 120, speed: 1.9, dmg: 19, xp: 45, gold: 20, aggro: 12, range: 2.4, scale: 1,    color: 0xc2c8b8 }
       };
 
       function spawnEnemy(type, x, z) {
@@ -1597,10 +1788,13 @@
           hp: def.hp * hpScale, maxHp: def.hp * hpScale,
           speed: def.speed, dmg: def.dmg * (1 + (player.level - 1) * 0.08),
           xp: def.xp, gold: def.gold, aggro: def.aggro, range: def.range,
+          color: def.color || 0xffb46b, ranged: !!def.ranged, baseScale: def.scale || 1,
+          healCd: def.heal ? rand(3, 6) : 0, chargeCd: def.charge ? rand(4, 8) : 0,
           attackCd: rand(0, 1), windup: 0, flash: 0, dead: false, deathT: 0,
           wanderT: rand(0, 3), wanderDir: new THREE.Vector3(),
           hitCd: 0, boss: false
         };
+        vis.group.scale.setScalar(e.baseScale);
         vis.group.position.copy(e.pos);
         scene.add(vis.group);
         enemies.push(e);
@@ -1711,7 +1905,9 @@
           var a = (i / 4) * TAU + rand(-0.3, 0.3);
           var x = du.ix + Math.cos(a) * rand(9, 15);
           var z = du.iz + Math.sin(a) * rand(9, 15);
-          var mob = spawnEnemy(i % 2 === 0 ? 'wisp' : 'raider', x, z);
+          var mob = spawnEnemy(pick(player.level < 3
+            ? ['goblin', 'goblin_archer', 'skeleton', 'raider']
+            : ['goblin', 'goblin_archer', 'goblin_shaman', 'skeleton', 'raider', 'orc']), x, z);
           mob.dungeon = du;
         }
         var di = DUNGEONS.indexOf(du);
@@ -1748,7 +1944,7 @@
         player.gold += earned;
         if (Math.random() < (e.boss ? 1 : 0.13)) player.potions++;
         var pos = new THREE.Vector3(e.pos.x, e.pos.y + 1, e.pos.z);
-        burst(pos, e.boss ? 0xff5f80 : (e.type === 'wisp' ? 0x8de8ff : 0xffb46b), e.boss ? 60 : 16, e.boss ? 8 : 4.5, 0.9, e.boss ? 0.18 : 0.09);
+        burst(pos, e.boss ? 0xff5f80 : (e.color || 0xffb46b), e.boss ? 60 : 16, e.boss ? 8 : 4.5, 0.9, e.boss ? 0.18 : 0.09);
         floater('+' + earned + ' зол.', pos, 'dmg');
         if (e.boss) {
           shake = 2;
@@ -2075,7 +2271,7 @@
           if (e.dead) {
             e.deathT += dt;
             var k = Math.max(0, 1 - e.deathT / 0.55);
-            e.group.scale.setScalar(k);
+            e.group.scale.setScalar(k * (e.baseScale || 1));
             e.group.position.y = e.pos.y - (1 - k) * 0.6;
             if (e.deathT > 0.6) {
               scene.remove(e.group);
@@ -2099,17 +2295,31 @@
             e.windup -= dt;
             if (e.windup <= 0) {
               var d2 = new THREE.Vector3().subVectors(player.pos, e.pos).setY(0).length();
-              if (d2 < e.range + 1.0 && state === 'playing') damagePlayer(e.dmg, e.pos);
-              e.attackCd = e.boss ? 1.5 : rand(1.1, 1.9);
+              if (state === 'playing') {
+                if (e.ranged) {
+                  // Лучник и шаман стреляют дистанционно, не подходя вплотную.
+                  var aim2 = new THREE.Vector3().subVectors(player.pos, e.pos).setY(0).normalize();
+                  var muzzle = new THREE.Vector3(e.pos.x, e.pos.y + (e.type === 'goblin_shaman' ? 1.9 : 1.55), e.pos.z);
+                  spawnHostileProjectile(muzzle, aim2, e.dmg, e.color);
+                  burst(muzzle, e.color, 8, 2.4, 0.5, 0.07);
+                } else if (d2 < e.range + 1.0) {
+                  damagePlayer(e.dmg, e.pos);
+                }
+              }
+              e.attackCd = e.boss ? 1.5 : (e.ranged ? rand(1.8, 2.8) : rand(1.1, 1.9));
               if (e.vis.parts.armR) e.vis.parts.armR.rotation.x = 0;
             }
+          } else if (chasing && e.ranged && dist < e.range * 0.55) {
+            // Отступает, если игрок подошёл слишком близко.
+            e.pos.addScaledVector(dir, -e.speed * 0.8 * dt);
           } else if (chasing && dist > e.range * 0.8) {
             var sp = e.speed * (e.boss && e.phase2 ? 1.35 : 1);
             e.pos.addScaledVector(dir, sp * dt);
           } else if (chasing && dist <= e.range && e.attackCd <= 0) {
-            e.windup = e.boss ? 0.75 : 0.42;
-            if (e.vis.parts.armR) e.vis.parts.armR.rotation.x = 1.6;
+            e.windup = e.boss ? 0.75 : (e.ranged ? 0.85 : 0.42);
+            if (e.vis.parts.armR && !e.ranged) e.vis.parts.armR.rotation.x = 1.6;
             if (e.type === 'wisp') ringEffect(e.pos, 0x6be4ff, 1.2);
+            if (e.ranged) ringEffect(e.pos, e.color, 0.9);
           } else if (!chasing) {
             e.wanderT -= dt;
             if (e.wanderT <= 0) {
@@ -2209,6 +2419,39 @@
             }
           }
 
+          // Шаман подлечивает раненых союзников рядом.
+          if (e.type === 'goblin_shaman') {
+            e.healCd -= dt;
+            if (e.healCd <= 0) {
+              e.healCd = rand(6, 9);
+              var target = null, best = Infinity;
+              for (var hi = 0; hi < enemies.length; hi++) {
+                var ally = enemies[hi];
+                if (ally === e || ally.dead || ally.hp >= ally.maxHp) continue;
+                var hd = ally.pos.distanceTo(e.pos);
+                if (hd < 9 && hd < best) { best = hd; target = ally; }
+              }
+              if (target) {
+                target.hp = Math.min(target.maxHp, target.hp + 22);
+                ringEffect(target.pos, 0x8cff9a, 2);
+                var healPos = new THREE.Vector3(target.pos.x, target.pos.y + 2, target.pos.z);
+                burst(healPos, 0x8cff9a, 12, 3, 0.7, 0.1);
+                floater('+22', healPos, 'heal');
+              }
+            }
+          }
+          // Орк иногда делает рывок к игроку.
+          if (e.type === 'orc') {
+            e.chargeCd -= dt;
+            if (e.chargeCd <= 0 && chasing && dist > 4 && dist < 16) {
+              e.chargeCd = rand(7, 11);
+              e.pos.addScaledVector(dir, 4.5);
+              e.windup = 0.25;
+              ringEffect(e.pos, 0x8fbf62, 2.6);
+              burst(new THREE.Vector3(e.pos.x, e.pos.y + 1.2, e.pos.z), 0x8fbf62, 14, 3, 0.6, 0.09);
+            }
+          }
+
           e.bar.visible = e.boss ? dist < 46 : (dist < 22 && e.hp < e.maxHp);
           setHealthBar(e.bar, e.hp / e.maxHp);
           e.bar.quaternion.copy(camera.quaternion);
@@ -2296,10 +2539,12 @@
           var a = rand(0, TAU), radius = rand(20, 46);
           var x = player.pos.x + Math.cos(a) * radius;
           var z = player.pos.z + Math.sin(a) * radius;
-          var roll = Math.random();
-          var type = roll < 0.42 ? 'wisp' : (roll < 0.82 ? 'raider' : 'golem');
-          if (player.level < 2 && type === 'golem') type = 'wisp';
-          spawnEnemy(type, x, z);
+          var pool = player.level < 2
+            ? ['wisp', 'goblin', 'goblin', 'goblin_archer']
+            : (player.level < 4
+              ? ['goblin', 'goblin', 'goblin_archer', 'skeleton', 'raider', 'goblin_shaman']
+              : ['goblin', 'goblin_archer', 'goblin_shaman', 'skeleton', 'raider', 'orc', 'golem']);
+          spawnEnemy(pick(pool), x, z);
           burst(new THREE.Vector3(x, groundY(x, z) + 1, z), 0x9a7cff, 12, 3, 0.7, 0.08);
         }
       }
@@ -2993,7 +3238,7 @@
         cameraYaw = 0; cameraPitch = 0.36;
         for (var s = 0; s < 7; s++) {
           var a = rand(0, TAU), r = rand(16, 34);
-          spawnEnemy(pick(['wisp', 'wisp', 'raider', 'raider']), Math.cos(a) * r, -8 + Math.sin(a) * r);
+          spawnEnemy(pick(['wisp', 'goblin', 'goblin', 'goblin_archer', 'raider', 'skeleton']), Math.cos(a) * r, -8 + Math.sin(a) * r);
         }
         updateQuestUI();
         updateHUD();
@@ -3470,8 +3715,7 @@
         var w = window.innerWidth, h = window.innerHeight;
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
-        if (composer) composer.setSize(w, h);
+        applyQuality(quality, true);
       });
 
       // Кнопки интерфейса
@@ -3550,17 +3794,7 @@
       $('btnResume').addEventListener('click', resume);
       $('btnSave').addEventListener('click', function () { saveGame(false); });
       $('btnQuality').addEventListener('click', function () {
-        if (composer) {
-          composer = null;
-          bloom = null;
-          renderer.shadowMap.enabled = false;
-          $('btnQuality').textContent = 'Качество: Экономное';
-          toast('Тени и свечение отключены', 'cyan');
-        } else {
-          renderer.shadowMap.enabled = true;
-          $('btnQuality').textContent = 'Качество: Высокое';
-          toast('Тени включены', 'cyan');
-        }
+        applyQuality((quality + 1) % 3, false);
       });
       $('btnMenu').addEventListener('click', toMenu);
       $('btnDeathMenu').addEventListener('click', toMenu);
@@ -3667,16 +3901,17 @@
           }
         }
 
-        if (composer) composer.render();
+        if (quality > 0 && composer) composer.render();
         else renderer.render(scene, camera);
       }
 
       // Инициализация
+      applyQuality(quality, true);
       ensureUpgrades();
       recalcStats(false);
       for (var si = 0; si < 7; si++) {
         var sa = rand(0, TAU), sr = rand(18, 38);
-        spawnEnemy(pick(['wisp', 'wisp', 'raider']), Math.cos(sa) * sr, -8 + Math.sin(sa) * sr);
+        spawnEnemy(pick(['wisp', 'goblin', 'goblin', 'goblin_archer', 'raider']), Math.cos(sa) * sr, -8 + Math.sin(sa) * sr);
       }
       updateChunks(true);
       updateQuestUI();
@@ -3704,6 +3939,7 @@
         load: loadGame,
         spawnBoss: function (kind) { return spawnBoss(kind || 'warden'); },
         spawnAllBosses: spawnAllBosses,
+        spawnEnemy: spawnEnemy,
         bossDead: bossDead,
         damage: damagePlayer,
         damageEnemy: damageEnemy,
@@ -3715,6 +3951,8 @@
         updateChunks: updateChunks,
         getGameMode: function () { return gameMode; },
         setGameMode: setGameMode,
+        getQuality: function () { return quality; },
+        setQuality: function (q) { applyQuality((q === 0 || q === 1 || q === 2) ? q : 1, false); },
         gear: gear,
         buyItem: buyItem,
         buySpend: buySpend,
