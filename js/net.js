@@ -248,6 +248,10 @@
         emit('emote', msg);
       } else if (msg.t === 'pvp') {
         emit('pvp', msg);
+      } else if (msg.t === 'clan') {
+        emit('clan', msg);
+      } else if (msg.t === 'voice') {
+        emit('voice', msg);
       } else if (msg.t === 'pong') {
         emit('pong', msg);
       }
@@ -327,6 +331,16 @@
     return send({ t: 'pvp', target: String(targetId || ''), dmg: Math.max(0, Math.min(220, Number(dmg) || 0)), kind: String(kind || 'hit') });
   }
 
+  function sendClan(action, name) {
+    if (!state.connected) return false;
+    return send({ t: 'clan', action: String(action || ''), name: String(name || '').slice(0, 24) });
+  }
+
+  function sendVoice(type, target, payload) {
+    if (!state.connected) return false;
+    return send({ t: 'voice', kind: String(type || ''), target: String(target || ''), payload: payload || null });
+  }
+
   loadToken();
 
   window.EmberfallNet = {
@@ -351,6 +365,9 @@
     sendState: sendState,
     sendChat: sendChat,
     sendEmote: sendEmote,
-    sendPvp: sendPvp
+    sendPvp: sendPvp,
+    sendClan: sendClan,
+    sendVoice: sendVoice,
+    send: send
   };
 })();

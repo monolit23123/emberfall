@@ -1691,6 +1691,15 @@
       var gear = defaultGear();
       function currentWeapon() { return WEAPONS[gear.weapon] || WEAPONS.sword; }
 
+      var CLASSES = {
+        warrior: { name: 'Воин', desc: 'Больше здоровья и защиты, силён в ближнем бою.', hp: 120, mp: 40, stamina: 110, str: 14, agi: 8, int: 6, weapon: 'sword', armor: 'leather' },
+        mage:    { name: 'Маг', desc: 'Много маны и мощная магия, но меньше здоровья.', hp: 85, mp: 110, stamina: 90, str: 6, agi: 8, int: 16, weapon: 'staff', armor: 'cloak' },
+        archer:  { name: 'Лучник', desc: 'Ловкий дальний бой, высокий крит и выносливость.', hp: 95, mp: 60, stamina: 120, str: 8, agi: 14, int: 8, weapon: 'bow', armor: 'leather' },
+        rogue:   { name: 'Разбойник', desc: 'Быстрый и смертоносный, сильные рывки и криты.', hp: 100, mp: 50, stamina: 130, str: 10, agi: 14, int: 6, weapon: 'sword', armor: 'cloak' }
+      };
+      var selectedClass = 'warrior';
+      function getClassDef(id) { return CLASSES[id] || CLASSES.warrior; }
+
       function ensureUpgrades() {
         if (!player.upgrades || typeof player.upgrades !== 'object') player.upgrades = defaultUpgrades();
         for (var i = 0; i < UPGRADE_KEYS.length; i++) {
@@ -1708,9 +1717,10 @@
       }
       function recalcStats(full) {
         ensureUpgrades();
-        player.maxHp = 100 + (player.level - 1) * 13 + (player.str - 10) * 12 + player.upgrades.hp * 20;
-        player.maxMp = 60 + (player.level - 1) * 7 + (player.int - 10) * 8 + player.upgrades.mana * 15;
-        player.maxStamina = 100 + player.upgrades.stamina * 15;
+        var cd = getClassDef(player.classId || selectedClass || 'warrior');
+        player.maxHp = (cd.hp || 100) + (player.level - 1) * 12 + Math.max(0, (player.str - 10)) * 8 + player.upgrades.hp * 20;
+        player.maxMp = (cd.mp || 60) + (player.level - 1) * 6 + Math.max(0, (player.int - 10)) * 6 + player.upgrades.mana * 15;
+        player.maxStamina = (cd.stamina || 100) + Math.max(0, (player.agi - 10)) * 3 + player.upgrades.stamina * 15;
         if (full) {
           player.hp = player.maxHp;
           player.mp = player.maxMp;
@@ -1752,6 +1762,7 @@
       var talkedSet = {};
       var pvpEnabled = false;
       var dungeonAutoCd = 0;
+      var voiceEnabled = false, localVoiceStream = null, voicePeers = {};
 
       var chestPositions = [[-9, 2], [16, -16], [-20, -12], [7, -45], [-6, -44]];
       // Часть сундуков содержит VIP-награды (одноразово, сохраняется по opened-флагу).
@@ -1836,6 +1847,26 @@
         g.rotation.y = rot;
         scene.add(g);
       }
+      function makeTavern(x, z, name) {
+        var g = new THREE.Group();
+        var wallMat = new THREE.MeshStandardMaterial({ color: 0x8b5a3c, roughness: 0.95, flatShading: true });
+        addBox(7.2, 3.2, 5.6, wallMat, 0, 1.6, 0, g);
+        var roof = new THREE.Mesh(new THREE.ConeGeometry(5.2, 2.6, 4), new THREE.MeshStandardMaterial({ color: 0x7a2f2f, roughness: 0.95, flatShading: true }));
+        roof.position.y = 4.2; roof.rotation.y = Math.PI / 4; roof.castShadow = true; g.add(roof);
+        addBox(1.2, 1.9, 0.12, new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 1 }), 0, 0.95, 2.86, g);
+        var winMat = new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffa93c, emissiveIntensity: 1.8 });
+        addBox(0.9, 0.8, 0.08, winMat, -2.2, 1.8, 2.84, g);
+        addBox(0.9, 0.8, 0.08, winMat, 2.2, 1.8, 2.84, g);
+        // вывеска
+        var sign = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.8, 0.1), new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.9 }));
+        sign.position.set(2.9, 2.1, 2.2); sign.rotation.y = 0.4; g.add(sign);
+        var glow = new THREE.PointLight(0xffb45a, 1.6, 12, 2);
+        glow.position.set(0, 2.5, 1.5); g.add(glow);
+        g.position.set(x, groundY(x, z), z);
+        scene.add(g);
+        interactables.push({ kind: 'tavern', pos: new THREE.Vector3(x, 0, z + 2.8), group: g, name: name || 'Таверна' });
+      }
+
       function makeVillager(role) {
         var g = new THREE.Group();
         var color = role === 'merchant' ? 0x9a6a3c : (role === 'guard' ? 0x496f92 : (role === 'elder' ? 0x8a5aa8 : 0x6b7f5a));
@@ -1917,6 +1948,11 @@
       stall.rotation.y = Math.PI;
       scene.add(stall);
       interactables.push({ kind: 'shop', pos: new THREE.Vector3(stallX, 0, stallZ), group: stall });
+
+      // Таверны (отдых, слухи, клановый сбор)
+      makeTavern(VILLAGE.x + 18, VILLAGE.z - 2, 'Таверна «Пепельный кубок»');
+      makeTavern(-120, 105, 'Таверна «Северный привал»');
+      spawnVillager('merchant', VILLAGE.x + 17, VILLAGE.z + 1.5, 'Трактирщик Брам');
 
       spawnVillager('merchant', stallX, stallZ + 1.8, 'Марко Торговец');
       spawnVillager('elder', VILLAGE.x - 6, VILLAGE.z - 2, 'Старейшина Эйра');
@@ -2978,6 +3014,15 @@
           leaveDungeon(best.dungeon);
           updateHUD();
           return;
+        } else if (best.kind === 'tavern') {
+          player.hp = player.maxHp;
+          player.mp = player.maxMp;
+          player.stamina = player.maxStamina;
+          toast((best.name || 'Таверна') + ': отдых восстановил силы', 'gold');
+          appendChat('Таверна', 'Добро пожаловать в ' + (best.name || 'таверну') + '. Отдохните, соберите клан (/clan ...) или включите голосовой чат (V).', true);
+          burst(new THREE.Vector3(best.pos.x, best.pos.y + 1.2, best.pos.z), 0xffd36a, 18, 3, 0.8, 0.08);
+          sound.open();
+          updateHUD();
         }
         updateHUD();
       }
@@ -3676,11 +3721,14 @@
         setBar('xpFill', player.xp, player.xpNext);
         $('xpText').textContent = Math.floor(player.xp) + ' / ' + player.xpNext;
         $('heroLevel').textContent = player.level;
+        var hc = $('heroClass'); if (hc) hc.textContent = getClassDef(player.classId || selectedClass).name;
         $('goldText').textContent = player.gold;
         $('potionText').textContent = player.potions;
         $('slotPotions').textContent = player.potions;
         var pvpEl = $('pvpState');
         if (pvpEl) { pvpEl.textContent = pvpEnabled ? 'ВКЛ' : 'ВЫКЛ'; pvpEl.style.color = pvpEnabled ? '#ff8a8a' : '#9bb0bf'; }
+        var vEl = $('voiceState');
+        if (vEl) { vEl.textContent = voiceEnabled ? 'ВКЛ' : 'ВЫКЛ'; vEl.style.color = voiceEnabled ? '#8fe0ff' : '#9bb0bf'; }
         $('sStr').textContent = player.str;
         $('sAgi').textContent = player.agi;
         $('sInt').textContent = player.int;
@@ -3744,7 +3792,10 @@
           interactEl.textContent = 'E — поговорить: ' + (nv.name || 'житель');
           interactEl.classList.remove('hidden');
         } else if (it) {
-          interactEl.textContent = it.kind === 'shop' ? 'E — открыть лавку' : (it.kind === 'dungeonEnter' ? 'E — вход в подземелье (авто)' : (it.kind === 'dungeonExit' ? 'E — выход из подземелья (авто)' : 'E — взаимодействовать'));
+          interactEl.textContent = it.kind === 'shop' ? 'E — открыть лавку'
+            : (it.kind === 'tavern' ? 'E — войти в таверну'
+            : (it.kind === 'dungeonEnter' ? 'E — вход в подземелье (авто)'
+            : (it.kind === 'dungeonExit' ? 'E — выход из подземелья (авто)' : 'E — взаимодействовать')));
           interactEl.classList.remove('hidden');
         } else {
           interactEl.classList.add('hidden');
@@ -4136,6 +4187,7 @@
           if (it.kind === 'chest' && !it.opened) dot(it.pos.x, it.pos.z, it.vipLoot ? '#ffd76c' : '#e7c37a', it.vipLoot ? 4.8 : 3.8);
           if (it.kind === 'fire') dot(it.pos.x, it.pos.z, '#ff9a3c', 3.8);
           if (it.kind === 'shop') dot(it.pos.x, it.pos.z, '#7fd0ff', 3.5);
+          if (it.kind === 'tavern') dot(it.pos.x, it.pos.z, '#ffb86b', 4.0);
           if (it.kind === 'dungeonEnter') dot(it.pos.x, it.pos.z, '#c08aff', 4.2);
         }
 
@@ -4186,7 +4238,7 @@
       function buildSaveData() {
         ensureUpgrades();
         return {
-          v: 6, level: player.level, xp: player.xp, xpNext: player.xpNext,
+          v: 6, classId: player.classId || 'warrior', level: player.level, xp: player.xp, xpNext: player.xpNext,
           str: player.str, agi: player.agi, int: player.int, skillPoints: player.skillPoints,
           hp: player.hp, mp: player.mp, gold: player.gold, potions: player.potions,
           kills: player.kills, crits: player.crits, spells: player.spells, deaths: player.deaths,
@@ -4247,6 +4299,8 @@
           var d = JSON.parse(localStorage.getItem(SAVE_KEY));
           if (d.v !== 1 && d.v !== 2 && d.v !== 3 && d.v !== 4 && d.v !== 5 && d.v !== 6) throw new Error('bad save');
           player.level = Number(d.level) || 1; player.xp = d.xp || 0; player.xpNext = d.xpNext || 60;
+          player.classId = CLASSES[d.classId] ? d.classId : 'warrior';
+          selectedClass = player.classId;
           player.str = Number(d.str) || 10; player.agi = Number(d.agi) || 8; player.int = Number(d.int) || 10;
           player.skillPoints = d.skillPoints || 0;
           player.upgrades = defaultUpgrades();
@@ -4345,14 +4399,19 @@
         }
       }
       function newGame() {
+        var cd = getClassDef(selectedClass);
+        player.classId = selectedClass;
         player.level = 1; player.xp = 0; player.xpNext = 60;
-        player.str = 10; player.agi = 8; player.int = 10; player.skillPoints = 0;
+        player.str = cd.str; player.agi = cd.agi; player.int = cd.int; player.skillPoints = 0;
         player.upgrades = defaultUpgrades();
         player.quests = defaultQuests();
         player.ach = defaultAchievements();
         player.aura = false;
         recalcStats(true);
         player.gold = 25; player.potions = 3;
+        gear.owned = defaultGear().owned;
+        gear.owned[cd.weapon] = true; gear.owned[cd.armor] = true;
+        gear.weapon = cd.weapon; gear.armor = cd.armor;
         player.kills = 0; player.crits = 0; player.spells = 0; player.deaths = 0;
         player.goldEarned = 0; player.chestsOpened = 0; player.bossesKilled = 0; player.talks = 0; player.trades = 0;
         player.novaCd = 0; player.dashCd = 0; player.slamCd = 0;
@@ -4361,7 +4420,6 @@
         quest.main = 0; quest.mainProg = 0;
         quest.stage = 0; quest.guardKills = 0; quest.bossKills = 0;
         for (var bk = 0; bk < bossDead.length; bk++) bossDead[bk] = false;
-        gear.owned = defaultGear().owned; gear.weapon = 'sword'; gear.armor = 'cloak';
         for (var dci = 0; dci < dungeonCleared.length; dci++) dungeonCleared[dci] = false;
         activeDungeon = null;
         playTime = 0;
@@ -4580,10 +4638,6 @@
       }
 
       function openChat() {
-        if (!NET || !NET.isConnected()) {
-          toast('Чат доступен в онлайн-режиме', 'red');
-          return;
-        }
         if (panelOpen) closePanel();
         chatOpen = true;
         $('chatBox').classList.remove('hidden');
@@ -4592,6 +4646,9 @@
         if (input) {
           input.focus();
           input.select();
+        }
+        if (!NET || !NET.isConnected()) {
+          appendChat('Система', 'Оффлайн-чат: доступны команды /help, /pvp, /pos, /time. Для общения нужен онлайн.', true);
         }
       }
 
@@ -4603,11 +4660,78 @@
         lockMouse();
       }
 
+      function handleChatCommand(text) {
+        var parts = text.trim().split(/\s+/);
+        var cmd = (parts[0] || '').toLowerCase();
+        if (cmd === '/help') {
+          appendChat('Система', 'Команды: /help /pvp /pos /time /online /clan create <имя> /clan join <имя> /clan leave /clan info /who', true);
+          return true;
+        }
+        if (cmd === '/pvp') {
+          pvpEnabled = !pvpEnabled;
+          updateHUD();
+          appendChat('Система', 'PvP ' + (pvpEnabled ? 'включено' : 'выключено') + '.', true);
+          return true;
+        }
+        if (cmd === '/pos') {
+          appendChat('Система', 'Позиция: ' + Math.round(player.pos.x) + ', ' + Math.round(player.pos.z), true);
+          return true;
+        }
+        if (cmd === '/time') {
+          var m = Math.floor(playTime / 60), sec = Math.floor(playTime % 60);
+          appendChat('Система', 'Время в игре: ' + m + ':' + (sec < 10 ? '0' : '') + sec, true);
+          return true;
+        }
+        if (cmd === '/online') {
+          var c = (NET && NET.onlineCount) ? NET.onlineCount() : 0;
+          appendChat('Система', 'Онлайн: ' + c, true);
+          return true;
+        }
+        if (cmd === '/who') {
+          var names = [];
+          if (NET && NET.players) {
+            var ps = NET.players();
+            for (var id in ps) { if (Object.prototype.hasOwnProperty.call(ps, id)) names.push(ps[id].name || 'Игрок'); }
+          }
+          appendChat('Система', 'Рядом в мире: ' + (names.length ? names.join(', ') : 'только вы'), true);
+          return true;
+        }
+        if (cmd === '/clan') {
+          var sub = (parts[1] || '').toLowerCase();
+          var arg = parts.slice(2).join(' ').trim();
+          if (sub === 'create' || sub === 'join') {
+            if (!NET || !NET.isConnected()) { appendChat('Система', 'Нужен онлайн для кланов.', true); return true; }
+            if (!arg) { appendChat('Система', 'Укажите название: /clan ' + sub + ' <имя>', true); return true; }
+            NET.sendClan(sub, arg);
+            return true;
+          }
+          if (sub === 'leave') {
+            if (!NET || !NET.isConnected()) { appendChat('Система', 'Нужен онлайн для кланов.', true); return true; }
+            NET.sendClan('leave', '');
+            return true;
+          }
+          if (sub === 'info') {
+            if (!NET || !NET.isConnected()) { appendChat('Система', 'Нужен онлайн для кланов.', true); return true; }
+            NET.sendClan('info', '');
+            return true;
+          }
+          appendChat('Система', 'Использование: /clan create|join|leave|info', true);
+          return true;
+        }
+        return false;
+      }
+
       function sendChatFromInput() {
         var input = $('chatInput');
         if (!input) return;
         var text = input.value.trim();
         if (!text) { closeChat(); return; }
+        if (text.charAt(0) === '/') {
+          handleChatCommand(text);
+          input.value = '';
+          closeChat();
+          return;
+        }
         if (!NET || !NET.isConnected()) { toast('Нет соединения с миром', 'red'); return; }
         NET.sendChat(text);
         input.value = '';
@@ -4620,10 +4744,73 @@
       }
 
       function disconnectOnline() {
+        stopVoice(true);
         if (NET) NET.disconnect();
         clearRemotePlayers();
         updateOnlineUI();
       }
+
+      function closeVoicePeer(id) {
+        var p = voicePeers[id]; if (!p) return;
+        try { p.pc.close(); } catch (e) {}
+        if (p.el) { try { p.el.pause(); p.el.srcObject = null; p.el.remove(); } catch (e) {} }
+        delete voicePeers[id];
+      }
+      function ensureVoicePeer(id) {
+        if (voicePeers[id]) return voicePeers[id];
+        var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+        var entry = { pc: pc, el: null, makingOffer: false };
+        voicePeers[id] = entry;
+        pc.onicecandidate = function (e) { if (e.candidate && NET) NET.sendVoice('ice', id, e.candidate.toJSON ? e.candidate.toJSON() : e.candidate); };
+        pc.ontrack = function (e) {
+          var el = entry.el || document.createElement('audio');
+          el.autoplay = true; el.playsInline = true; el.srcObject = e.streams[0];
+          entry.el = el; el.style.display = 'none'; document.body.appendChild(el);
+          var p = el.play(); if (p && p.catch) p.catch(function () {});
+        };
+        pc.onconnectionstatechange = function () { if (pc.connectionState === 'failed' || pc.connectionState === 'closed' || pc.connectionState === 'disconnected') { /* keep for retry */ } };
+        if (localVoiceStream) {
+          localVoiceStream.getTracks().forEach(function (tr) { pc.addTrack(tr, localVoiceStream); });
+        }
+        return entry;
+      }
+      async function makeVoiceOffer(id) {
+        if (!voiceEnabled || !NET || !NET.isConnected()) return;
+        var p = ensureVoicePeer(id);
+        try {
+          p.makingOffer = true;
+          var offer = await p.pc.createOffer();
+          await p.pc.setLocalDescription(offer);
+          NET.sendVoice('offer', id, { type: p.pc.localDescription.type, sdp: p.pc.localDescription.sdp });
+        } catch (e) { /* ignore */ } finally { p.makingOffer = false; }
+      }
+      async function startVoice() {
+        if (!NET || !NET.isConnected()) { toast('Голосовой чат только в онлайне', 'red'); return; }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Микрофон не поддерживается', 'red'); return; }
+        try {
+          localVoiceStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          voiceEnabled = true;
+          toast('Голосовой чат включён (V — выкл)', 'cyan');
+          appendChat('Система', 'Голосовой чат включён. Другие игроки услышат вас в онлайне.', true);
+          var ps = NET.players ? NET.players() : {};
+          for (var id in ps) { if (Object.prototype.hasOwnProperty.call(ps, id)) makeVoiceOffer(id); }
+          updateHUD();
+        } catch (e) {
+          toast('Не удалось включить микрофон', 'red');
+        }
+      }
+      function stopVoice(quiet) {
+        if (!voiceEnabled && !localVoiceStream) return;
+        voiceEnabled = false;
+        if (localVoiceStream) { localVoiceStream.getTracks().forEach(function (t) { t.stop(); }); localVoiceStream = null; }
+        for (var id in voicePeers) closeVoicePeer(id);
+        if (!quiet) {
+          toast('Голосовой чат выключен', 'cyan');
+          appendChat('Система', 'Голосовой чат выключен.', true);
+        }
+        updateHUD();
+      }
+      function toggleVoice() { if (voiceEnabled) stopVoice(); else startVoice(); }
 
       function initNetwork() {
         if (!NET) return;
@@ -4657,11 +4844,12 @@
           if (msg.player) {
             upsertRemote(msg.player);
             appendChat('', (msg.player.name || 'Игрок') + ' присоединился к миру', true);
+            if (voiceEnabled && msg.player.id) makeVoiceOffer(msg.player.id);
           }
           updateOnlineUI();
         });
         NET.on('leave', function (msg) {
-          if (msg.id) removeRemote(msg.id);
+          if (msg.id) { closeVoicePeer(msg.id); removeRemote(msg.id); }
           if (msg.name) appendChat('', msg.name + ' покинул мир', true);
           updateOnlineUI();
         });
@@ -4676,7 +4864,39 @@
           appendChat('PvP', (msg.fromName || 'Игрок') + ' попал по вам (' + (msg.kind || 'удар') + ', -' + Math.round(dmg) + ')', false, '#ff8a8a');
         });
         NET.on('chat', function (msg) {
-          appendChat(msg.name || 'Игрок', msg.text || '', false, msg.color);
+          var name = (msg.name || 'Игрок') + (msg.clan ? ' [' + msg.clan + ']' : '');
+          appendChat(name, msg.text || '', false, msg.color);
+        });
+        NET.on('clan', function (msg) {
+          appendChat('Клан', msg.text || '', true, msg.ok ? '#8fd8a8' : '#ffb0a0');
+        });
+        NET.on('voice', async function (msg) {
+          if (!NET || !msg || !msg.from) return;
+          if (!voiceEnabled) return;
+          var id = msg.from;
+          var p = ensureVoicePeer(id);
+          try {
+            if (msg.kind === 'offer') {
+              await p.pc.setRemoteDescription(new RTCSessionDescription(msg.payload));
+              if (localVoiceStream) {
+                var senders = p.pc.getSenders ? p.pc.getSenders() : [];
+                localVoiceStream.getTracks().forEach(function (tr) {
+                  var has = false;
+                  for (var i = 0; i < senders.length; i++) if (senders[i].track === tr) has = true;
+                  if (!has) p.pc.addTrack(tr, localVoiceStream);
+                });
+              }
+              var answer = await p.pc.createAnswer();
+              await p.pc.setLocalDescription(answer);
+              NET.sendVoice('answer', id, { type: p.pc.localDescription.type, sdp: p.pc.localDescription.sdp });
+            } else if (msg.kind === 'answer') {
+              if (p.pc.signalingState !== 'stable') await p.pc.setRemoteDescription(new RTCSessionDescription(msg.payload));
+            } else if (msg.kind === 'ice') {
+              if (msg.payload) {
+                try { await p.pc.addIceCandidate(new RTCIceCandidate(msg.payload)); } catch (e) {}
+              }
+            }
+          } catch (e) { /* ignore voice errors */ }
         });
         NET.on('online', function () { updateOnlineUI(); });
 
@@ -4839,6 +5059,7 @@
           toast(pvpEnabled ? 'PvP включено' : 'PvP выключено', pvpEnabled ? 'red' : 'cyan');
           updateHUD();
         }
+        if (e.code === 'KeyV') { toggleVoice(); return; }
         if (e.code === 'Space') {
           var f = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
           var s = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
@@ -4905,9 +5126,29 @@
         refreshAccountUI();
         updateOnlineUI();
       }
+      function syncClassUI() {
+        document.querySelectorAll('[data-class]').forEach(function (b) {
+          b.classList.toggle('selected', b.getAttribute('data-class') === selectedClass);
+        });
+        var d = $('classDesc');
+        if (d) {
+          var cd = getClassDef(selectedClass);
+          d.textContent = cd.name + ': ' + cd.desc;
+        }
+        var hc = $('heroClass');
+        if (hc) hc.textContent = getClassDef(player.classId || selectedClass).name;
+      }
+      document.querySelectorAll('[data-class]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          selectedClass = b.getAttribute('data-class') || 'warrior';
+          syncClassUI();
+        });
+      });
+
       detectGameMode();
       $('modeSolo').addEventListener('click', function () { setGameMode('solo'); });
       $('modeOnline').addEventListener('click', function () { setGameMode('online'); });
+      syncClassUI();
 
       // Аккаунт: вход, регистрация, выход, облачные сохранения
       $('authTabLogin').addEventListener('click', function () { setAuthTab('login'); });

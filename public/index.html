@@ -474,6 +474,7 @@
       <div>Магия <b id="sInt">10</b> · Очки <b id="sPts">0</b></div>
       <div id="onlineLine" class="hidden">🌐 Онлайн: <b id="onlineCount">0</b></div>
       <div id="pvpLine">⚔ PvP: <b id="pvpState">ВЫКЛ</b> <span style="opacity:.7">(P)</span></div>
+      <div id="voiceLine">🎙 Голос: <b id="voiceState">ВЫКЛ</b> <span style="opacity:.7">(V)</span></div>
     </div>
 
     <div id="hotbar" class="glass">
@@ -551,6 +552,17 @@
         </div>
         <div id="modeBadge" class="modeBadge hidden">Режим: Одночка</div>
 
+        <div style="margin:10px 0 6px">
+          <div style="font-size:12px;color:#b8d7ff;margin-bottom:8px;letter-spacing:.08em;text-transform:uppercase">Класс героя</div>
+          <div id="classRow" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn small selected" data-class="warrior">⚔ Воин</button>
+            <button class="btn small" data-class="mage">✦ Маг</button>
+            <button class="btn small" data-class="archer">➶ Лучник</button>
+            <button class="btn small" data-class="rogue">🗡 Разбойник</button>
+          </div>
+          <div id="classDesc" style="margin-top:8px;font-size:12px;color:#a9c3d8;line-height:1.6">Воин: больше здоровья и защиты, силён в ближнем бою.</div>
+        </div>
+
         <div id="accountBox" class="accountBox">
           <div id="accountLoggedOut">
             <div class="authTabs">
@@ -598,6 +610,8 @@
           <div><kbd>Space</kbd> Рывок</div>
           <div><kbd>Q</kbd> Зелье</div>
           <div><kbd>P</kbd> PvP в онлайне</div>
+          <div><kbd>V</kbd> Голосовой чат</div>
+          <div><kbd>T</kbd> Чат / команды</div>
         </div>
       </div>
     </div>

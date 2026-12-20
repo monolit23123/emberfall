@@ -32,7 +32,7 @@ const VILLAGE = { x: 70, z: 24 };
 // Хранилище
 // ------------------------------------------------------------------
 function emptyStore() {
-  return { users: {}, saves: {}, sessions: {} };
+  return { users: {}, saves: {}, sessions: {}, clans: {} };
 }
 
 function loadStore() {
@@ -43,7 +43,8 @@ function loadStore() {
     return {
       users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
       saves: parsed.saves && typeof parsed.saves === 'object' ? parsed.saves : {},
-      sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {}
+      sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+      clans: parsed.clans && typeof parsed.clans === 'object' ? parsed.clans : {}
     };
   } catch (err) {
     console.error('[store] не удалось прочитать store.json:', err.message);
@@ -473,6 +474,7 @@ wss.on('connection', (ws, req, user) => {
         t: 'chat',
         id,
         name: displayNameOf(user),
+        clan: cleanText(user.clan, 24),
         color: colorFor(id),
         text,
         ts: now
@@ -490,6 +492,58 @@ wss.on('connection', (ws, req, user) => {
       const to = online.get(target);
       if (to && to.ws.readyState === WebSocket.OPEN) {
         try { to.ws.send(JSON.stringify({ t: 'pvp', from: id, fromName: displayNameOf(user), dmg: dmg, kind: kind })); } catch (err) { /* ignore */ }
+      }
+    } else if (msg.t === 'voice') {
+      const target = cleanText(msg.target, 40);
+      const kind = cleanText(msg.kind, 24);
+      if (!target || !kind) return;
+      const to = online.get(target);
+      if (to && to.ws.readyState === WebSocket.OPEN) {
+        try { to.ws.send(JSON.stringify({ t: 'voice', from: id, fromName: displayNameOf(user), kind: kind, payload: msg.payload || null })); } catch (err) { /* ignore */ }
+      }
+    } else if (msg.t === 'clan') {
+      const action = cleanText(msg.action, 16).toLowerCase();
+      const name = cleanText(msg.name, 24);
+      const reply = (text, ok) => { try { ws.send(JSON.stringify({ t: 'clan', ok: !!ok, text: String(text || '') })); } catch (err) {} };
+      if (action === 'create') {
+        if (!name) return reply('Укажите название клана.', false);
+        const key = name.toLowerCase();
+        if (user.clan) return reply('Вы уже в клане: ' + user.clan, false);
+        if (store.clans[key]) return reply('Клан с таким именем уже есть.', false);
+        store.clans[key] = { name, leaderId: user.id, leaderName: displayNameOf(user), members: [user.id], createdAt: Date.now() };
+        user.clan = name;
+        saveStore();
+        reply('Клан создан: ' + name, true);
+        broadcastAll({ t: 'chat', id: 'sys', name: 'Система', color: '#ffd36a', text: displayNameOf(user) + ' создал клан [' + name + ']', ts: Date.now() });
+      } else if (action === 'join') {
+        if (!name) return reply('Укажите название клана.', false);
+        const key = name.toLowerCase();
+        const clan = store.clans[key];
+        if (!clan) return reply('Клан не найден.', false);
+        if (user.clan) return reply('Сначала выйдите из текущего клана.', false);
+        if (clan.members.indexOf(user.id) < 0) clan.members.push(user.id);
+        user.clan = clan.name;
+        saveStore();
+        reply('Вы вступили в клан: ' + clan.name, true);
+      } else if (action === 'leave') {
+        if (!user.clan) return reply('Вы не состоите в клане.', false);
+        const key = user.clan.toLowerCase();
+        const clan = store.clans[key];
+        if (clan) {
+          clan.members = clan.members.filter((m) => m !== user.id);
+          if (clan.members.length === 0) delete store.clans[key];
+          else if (clan.leaderId === user.id) { clan.leaderId = clan.members[0]; clan.leaderName = (store.users[clan.leaderId] && store.users[clan.leaderId].displayName) || clan.leaderName; }
+        }
+        reply('Вы покинули клан: ' + user.clan, true);
+        user.clan = '';
+        saveStore();
+      } else if (action === 'info') {
+        if (!user.clan) return reply('Вы не состоите в клане. Создайте: /clan create <имя> или вступите: /clan join <имя>', false);
+        const clan = store.clans[user.clan.toLowerCase()];
+        if (!clan) { user.clan = ''; saveStore(); return reply('Клан не найден.', false); }
+        reply('Клан [' + clan.name + '] · лидер: ' + (clan.leaderName || '—') + ' · участников: ' + clan.members.length, true);
+      } else {
+        reply('Команда клана: create/join/leave/info', false);
       }
     } else if (msg.t === 'ping') {
       try { ws.send(JSON.stringify({ t: 'pong', ts: msg.ts || now })); } catch (err) { /* ignore */ }
