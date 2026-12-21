@@ -1807,7 +1807,7 @@
         vel: new THREE.Vector3(),
         yaw: Math.PI,
         hp: 100, maxHp: 100, mp: 60, maxMp: 60, stamina: 100, maxStamina: 100,
-        level: 1, xp: 0, xpNext: 60, gold: 25, potions: 3,
+        level: 1, xp: 0, xpNext: 60, gold: 25, rubies: 0, potions: 3,
         str: 10, agi: 8, int: 10, skillPoints: 0,
         attackCd: 0, spellCd: 0, dodgeCd: 0, invuln: 0, attackAnim: 0,
         novaCd: 0, dashCd: 0, slamCd: 0,
@@ -1862,7 +1862,9 @@
         { id: 'xp',       icon: '📜', name: 'Книга опыта',      price: 220, max: 5,   kind: 'upgrade',  desc: '+10% получаемого опыта' },
         { id: 'critdmg',  icon: '💥', name: 'Острие судьбы',    price: 160, max: 5,   kind: 'upgrade',  desc: '+25% урона критических ударов' },
         { id: 'swift',    icon: '🌀', name: 'Шаг ветра',        price: 170, max: 5,   kind: 'upgrade',  desc: '+8% скорости передвижения' },
-        { id: 'potion5',  icon: '⚗', name: 'Пачка зелий',      price: 100, max: 999, kind: 'bundle',   desc: 'Сразу 5 зелий по скидке' }
+        { id: 'potion5',  icon: '🧪', name: 'Набор зелий',      price: 100, max: 999, kind: 'bundle',   desc: 'Сразу 5 зелий в инвентарь' },
+        { id: 'rubyChest', icon: '💎', name: 'Рубиновый сундук', price: 3, max: 999, kind: 'rubyChest', currency:'rubies', desc: 'Открыть за рубины: золото и зелье' },
+        { id: 'rubyBoost', icon: '✨', name: 'Рубиновый заряд',  price: 5, max: 999, kind: 'rubyBoost', currency:'rubies', desc: 'Временный бонус: лечит и даёт опыт' }
       ];
       // VIP-магазин: редкие косметические награды и эликсры за игровое золото.
       var VIP_ITEMS = [
@@ -1905,6 +1907,7 @@
         if (!player.ach || typeof player.ach !== 'object') player.ach = defaultAchievements();
         if (!player.marketClaims || typeof player.marketClaims !== 'object') player.marketClaims = {};
         if (typeof player.goldEarned !== 'number') player.goldEarned = Number(player.gold) || 0;
+        if (typeof player.rubies !== 'number' || !isFinite(player.rubies)) player.rubies = 0;
         if (typeof player.chestsOpened !== 'number') player.chestsOpened = 0;
         if (typeof player.bossesKilled !== 'number') player.bossesKilled = 0;
         if (typeof player.talks !== 'number') player.talks = 0;
@@ -2613,7 +2616,9 @@
           ringEffect(e.pos, e.color, 9);
           burst(new THREE.Vector3(e.pos.x, e.pos.y + 2.5, e.pos.z), e.color, 70, 9, 1.3, 0.19);
           if (e.noQuest) {
-            toast('Мини-босс повержен! Заберите награду в сундуке', 'gold');
+            var miniRub = 2;
+            player.rubies = (player.rubies || 0) + miniRub;
+            toast('Мини-босс повержен! +' + miniRub + ' 💎 Заберите награду в сундуке.', 'gold');
             if (e.dungeon) {
               var di = DUNGEONS.indexOf(e.dungeon);
               if (di >= 0) dungeonCleared[di] = true;
@@ -2623,7 +2628,9 @@
             if (e.bossIndex >= 0) bossDead[e.bossIndex] = true;
             player.bossesKilled = (player.bossesKilled || 0) + 1;
             quest.bossKills = player.bossesKilled;
-            toast('Хранитель повержен: ' + e.name + '!', 'gold');
+            var bossRub = 5;
+            player.rubies = (player.rubies || 0) + bossRub;
+            toast('Хранитель повержен: ' + e.name + '! +' + bossRub + ' 💎', 'gold');
             // Следующий босс открывается по основной цепочке заданий.
             if (e.bossKind === 'shade') advanceMain('boss0', 1);
             else if (e.bossKind === 'ember') advanceMain('boss1', 1);
@@ -2765,9 +2772,11 @@
           player.level++;
           player.xpNext = Math.round(player.xpNext * 1.28 + 28);
           player.skillPoints++;
+          var rubyGain = 1 + Math.floor(player.level / 3);
+          player.rubies = (player.rubies || 0) + rubyGain;
           recalcStats(true);
           setQuestProgress('level', player.level);
-          toast('Уровень ' + player.level + '! +1 очко навыка', 'gold');
+          toast('Уровень ' + player.level + '! +1 очко навыка, +' + rubyGain + ' 💎', 'gold');
           burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.5, player.pos.z), 0xe7c37a, 30, 5, 1, 0.1);
           sound.level();
         }
@@ -2937,84 +2946,195 @@
         updateHUD();
       }
 
-      function castNova() {
-        if (player.novaCd > 0 || player.mp < 18 || player.dodgeT > 0) return;
-        player.mp -= 18;
-        player.novaCd = 8;
+      function abilityDef(slot){
+        var cls = (player && player.classId) || selectedClass || 'warrior';
+        var defs = {
+          warrior: [
+            {slot:1,name:'Сокрушение',minLevel:1,mp:16,cd:7,icon:'💥'},
+            {slot:2,name:'Боевой рывок',minLevel:3,mp:14,cd:6,icon:'🏃'},
+            {slot:3,name:'Боевой клич',minLevel:6,mp:22,cd:12,icon:'📣'}
+          ],
+          mage: [
+            {slot:1,name:'Огненная нова',minLevel:1,mp:18,cd:8,icon:'🔥'},
+            {slot:2,name:'Мерцание',minLevel:3,mp:14,cd:6,icon:'✨'},
+            {slot:3,name:'Ледяная буря',minLevel:6,mp:24,cd:12,icon:'❄️'}
+          ],
+          wanderer: [
+            {slot:1,name:'Град стрел',minLevel:1,mp:16,cd:7,icon:'🏹'},
+            {slot:2,name:'Кувырок',minLevel:3,mp:12,cd:5,icon:'🍃'},
+            {slot:3,name:'Дар природы',minLevel:6,mp:20,cd:11,icon:'🌿'}
+          ],
+          rogue: [
+            {slot:1,name:'Веер клинков',minLevel:1,mp:14,cd:6,icon:'🗡️'},
+            {slot:2,name:'Теневой рывок',minLevel:3,mp:14,cd:6,icon:'🌑'},
+            {slot:3,name:'Дымовая бомба',minLevel:6,mp:20,cd:12,icon:'💨'}
+          ],
+          archer: [
+            {slot:1,name:'Град стрел',minLevel:1,mp:16,cd:7,icon:'🏹'},
+            {slot:2,name:'Кувырок',minLevel:3,mp:12,cd:5,icon:'🍃'},
+            {slot:3,name:'Дар природы',minLevel:6,mp:20,cd:11,icon:'🌿'}
+          ]
+        };
+        var list = defs[cls] || defs.warrior;
+        return list[slot-1] || list[0];
+      }
+      function abilityReady(slot){
+        var def = abilityDef(slot);
+        var cd = slot===1?player.novaCd:slot===2?player.dashCd:player.slamCd;
+        if ((player.level||1) < def.minLevel) { toast(def.name + ' откроется на ' + def.minLevel + ' уровне.', 'cyan'); return null; }
+        if (cd > 0) { toast(def.name + ' ещё перезаряжается.', 'red'); return null; }
+        if (player.mp < def.mp) { toast('Недостаточно маны для: ' + def.name, 'red'); return null; }
+        if (player.dodgeT > 0) return null;
+        return def;
+      }
+      function spendAbility(slot, def){
+        player.mp -= def.mp;
+        if (slot===1) player.novaCd = def.cd;
+        else if (slot===2) player.dashCd = def.cd;
+        else player.slamCd = def.cd;
         player.spells++;
+      }
+
+      function castNova() {
+        var def = abilityReady(1); if(!def) return;
+        spendAbility(1, def);
+        var cls = player.classId || selectedClass || 'warrior';
         var c = new THREE.Vector3(player.pos.x, player.pos.y + 0.2, player.pos.z);
-        ringEffect(c, 0xff8a4a, 2.2);
-        ringEffect(c, 0xffd36a, 4.8);
-        burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), 0xffa45a, 55, 6.5, 0.9, 0.12);
-        sound.spell();
-        shake = Math.max(shake, 0.45);
-        var dmg = Math.round(spellDamage() * 1.15);
-        for (var i = 0; i < enemies.length; i++) {
-          var e = enemies[i]; if (e.dead) continue;
-          var d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
-          if (d < 6.8) {
-            damageEnemy(e, dmg, false, 'spell');
-            var kb = new THREE.Vector3(e.pos.x - player.pos.x, 0, e.pos.z - player.pos.z);
-            if (kb.lengthSq() > 0.001) { kb.normalize(); e.pos.addScaledVector(kb, 1.2); }
+        if (cls === 'mage') {
+          ringEffect(c, 0xff8a4a, 2.2); ringEffect(c, 0xffd36a, 4.8);
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), 0xffa45a, 55, 6.5, 0.9, 0.12);
+          sound.spell(); shake = Math.max(shake, 0.45);
+          var dmg = Math.round(spellDamage() * 1.15);
+          for (var i = 0; i < enemies.length; i++) {
+            var e = enemies[i]; if (e.dead) continue;
+            var d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
+            if (d < 6.8) { damageEnemy(e, dmg, false, 'spell'); var kb = new THREE.Vector3(e.pos.x - player.pos.x, 0, e.pos.z - player.pos.z); if (kb.lengthSq() > 0.001) { kb.normalize(); e.pos.addScaledVector(kb, 1.2); } }
           }
+          var pvpN = hitRemotePlayersInRadius(player.pos, 6.8, Math.round(dmg * 0.7), 'nova');
+          if (pvpN > 0) toast('PvP: огненная волна попала!', 'red');
+          var ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.16, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffa44a, transparent: true, opacity: 0.95 }));
+          ring.rotation.x = -Math.PI / 2; ring.position.copy(c); scene.add(ring); slashes.push({ mesh: ring, life: 0.55, grow: true });
+          toast('Огненная нова!', 'gold');
+        } else if (cls === 'wanderer' || cls === 'archer') {
+          sound.spell();
+          var dir0 = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize();
+          for (var a=-1;a<=1;a++){
+            var ang = a*0.22;
+            var dir = new THREE.Vector3(dir0.x*Math.cos(ang)-dir0.z*Math.sin(ang),0,dir0.x*Math.sin(ang)+dir0.z*Math.cos(ang));
+            var p = new THREE.Vector3(player.pos.x, player.pos.y+1.2, player.pos.z).addScaledVector(dir,0.8);
+            projectiles.push({ mesh: (function(){ var m=new THREE.Mesh(new THREE.ConeGeometry(0.08,0.7,6), new THREE.MeshStandardMaterial({color:0xc8ff9a,emissive:0x6ad04a,emissiveIntensity:1.2,roughness:0.4})); m.position.copy(p); m.rotation.x=Math.PI/2; m.rotation.z=-Math.atan2(dir.x,dir.z); scene.add(m); return m; })(), pos:p, vel:dir.multiplyScalar(26), life:1.6, dmg:Math.round(spellDamage()*0.95), enemy:true, color:0xc8ff9a, aoe:0, pvp:true });
+          }
+          toast('Град стрел!', 'green');
+        } else if (cls === 'rogue') {
+          sound.swing();
+          var dirR = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize();
+          ringEffect(c, 0xd0ffd8, 1.6);
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.1, player.pos.z), 0xb8ffcf, 24, 4.5, 0.6, 0.08);
+          var dmgR = Math.round(meleeDamage()*1.25);
+          for (var i2 = 0; i2 < enemies.length; i2++) {
+            var e2 = enemies[i2]; if (e2.dead) continue;
+            var to = new THREE.Vector3().subVectors(e2.pos, player.pos); to.y=0; var d2=to.length();
+            if (d2 < 4.8 && d2>0.001){ to.normalize(); if (to.dot(dirR) > 0.2) damageEnemy(e2, dmgR, Math.random()<critChance(), 'melee'); }
+          }
+          hitRemotePlayersInCone(player.pos.clone(), dirR, 5.2, Math.round(dmgR*0.7), 'fan');
+          toast('Веер клинков!', 'cyan');
+        } else { // warrior
+          ringEffect(c, 0xffc86a, 2.4); ringEffect(c, 0xff8a3a, 4.8);
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.8, player.pos.z), 0xffc86a, 34, 5, 0.9, 0.1);
+          sound.boss(); shake = Math.max(shake, 0.55);
+          var dmgW = Math.round((meleeDamage()+spellDamage())*0.7);
+          for (var i3 = 0; i3 < enemies.length; i3++) {
+            var e3 = enemies[i3]; if (e3.dead) continue;
+            var d3 = Math.hypot(e3.pos.x - player.pos.x, e3.pos.z - player.pos.z);
+            if (d3 < 5.8) damageEnemy(e3, dmgW, false, 'melee');
+          }
+          hitRemotePlayersInRadius(player.pos, 5.8, Math.round(dmgW*0.7), 'smash');
+          toast('Сокрушение!', 'gold');
         }
-        var pvpN = hitRemotePlayersInRadius(player.pos, 6.8, Math.round(dmg * 0.7), 'nova');
-        if (pvpN > 0) toast('PvP: огненная волна!', 'red');
-        var ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.16, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffa44a, transparent: true, opacity: 0.95 }));
-        ring.rotation.x = -Math.PI / 2; ring.position.copy(c); scene.add(ring);
-        slashes.push({ mesh: ring, life: 0.55, grow: true });
       }
 
       function castShadowStrike() {
-        if (player.dashCd > 0 || player.mp < 14 || player.dodgeT > 0) return;
-        player.mp -= 14;
-        player.dashCd = 6;
-        player.spells++;
+        var def = abilityReady(2); if(!def) return;
+        spendAbility(2, def);
+        var cls = player.classId || selectedClass || 'warrior';
         var dir = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize();
         var start = player.pos.clone();
-        player.pos.addScaledVector(dir, 7.5);
+        var dist = (cls === 'rogue') ? 8.5 : 7.0;
+        player.pos.addScaledVector(dir, dist);
         player.pos.y = groundY(player.pos.x, player.pos.z);
-        player.invuln = Math.max(player.invuln, 0.35);
+        player.invuln = Math.max(player.invuln, cls === 'rogue' ? 0.45 : 0.3);
         sound.blink();
-        ringEffect(start, 0xa56bff, 2.0);
-        ringEffect(player.pos, 0x9be8ff, 2.0);
-        burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), 0xb488ff, 24, 4, 0.7, 0.09);
-        var dmg = Math.round(meleeDamage() * 1.4);
-        for (var i = 0; i < enemies.length; i++) {
-          var e = enemies[i]; if (e.dead) continue;
-          // hit enemies near the dash line / destination
-          var to = new THREE.Vector3().subVectors(e.pos, start).setY(0);
-          var proj = clamp(to.dot(dir), 0, 7.5);
-          var closest = start.clone().addScaledVector(dir, proj);
-          var d = Math.hypot(e.pos.x - closest.x, e.pos.z - closest.z);
-          if (d < 2.4) damageEnemy(e, dmg, Math.random() < critChance(), 'melee');
+        ringEffect(start, cls==='mage'?0x8fd8ff:0xa56bff, 2.0);
+        ringEffect(player.pos, cls==='mage'?0xd7f6ff:0x9be8ff, 2.0);
+        burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), cls==='mage'?0x9fefff:0xb488ff, 24, 4, 0.7, 0.09);
+        if (cls === 'mage') {
+          // blink: no damage, but leaves a frost pop
+          for (var mi=0; mi<enemies.length; mi++){ var em=enemies[mi]; if(em.dead) continue; var dm=Math.hypot(em.pos.x-start.x, em.pos.z-start.z); if(dm<3.2) em.slow = Math.max(em.slow||0, 1.8); }
+          toast('Мерцание!', 'cyan');
+        } else {
+          var dmg = Math.round(meleeDamage() * (cls==='rogue'?1.55:1.25));
+          for (var i = 0; i < enemies.length; i++) {
+            var e = enemies[i]; if (e.dead) continue;
+            var to = new THREE.Vector3().subVectors(e.pos, start).setY(0);
+            var proj = clamp(to.dot(dir), 0, dist);
+            var closest = start.clone().addScaledVector(dir, proj);
+            var d = Math.hypot(e.pos.x - closest.x, e.pos.z - closest.z);
+            if (d < 2.4) damageEnemy(e, dmg, Math.random() < critChance(), 'melee');
+          }
+          hitRemotePlayersInCone(start, dir, dist+1, Math.round(dmg * 0.7), 'dash');
+          toast(cls==='rogue' ? 'Теневой рывок!' : (cls==='wanderer'||cls==='archer' ? 'Кувырок!' : 'Боевой рывок!'), 'cyan');
         }
-        hitRemotePlayersInCone(start, dir, 8.5, Math.round(dmg * 0.7), 'dash');
-        toast('Теневой рывок!', 'cyan');
       }
 
       function castSlam() {
-        if (player.slamCd > 0 || player.mp < 20 || player.dodgeT > 0) return;
-        player.mp -= 20;
-        player.slamCd = 10;
-        player.spells++;
+        var def = abilityReady(3); if(!def) return;
+        spendAbility(3, def);
+        var cls = player.classId || selectedClass || 'warrior';
         var c = new THREE.Vector3(player.pos.x, groundY(player.pos.x, player.pos.z) + 0.1, player.pos.z);
-        ringEffect(c, 0xffc86a, 2.8);
-        ringEffect(c, 0xff8a3a, 5.5);
-        burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.8, player.pos.z), 0xffc86a, 40, 5, 0.9, 0.1);
-        sound.boss();
-        shake = Math.max(shake, 0.8);
-        var dmg = Math.round((spellDamage() + meleeDamage()) * 0.75);
-        for (var i = 0; i < enemies.length; i++) {
-          var e = enemies[i]; if (e.dead) continue;
-          var d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
-          if (d < 7.5) damageEnemy(e, dmg, false, 'spell');
+        if (cls === 'mage') {
+          ringEffect(c, 0x9fd8ff, 3.0); ringEffect(c, 0xcff3ff, 6.2);
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z), 0xaee8ff, 50, 6, 1.0, 0.12);
+          sound.spell(); shake = Math.max(shake, 0.5);
+          var dmg = Math.round(spellDamage() * 1.35);
+          for (var i = 0; i < enemies.length; i++) {
+            var e = enemies[i]; if (e.dead) continue;
+            var d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
+            if (d < 7.5) { damageEnemy(e, dmg, false, 'spell'); e.slow = Math.max(e.slow||0, 2.5); }
+          }
+          hitRemotePlayersInRadius(player.pos, 7.5, Math.round(dmg * 0.7), 'storm');
+          toast('Ледяная буря!', 'cyan');
+        } else if (cls === 'wanderer' || cls === 'archer') {
+          ringEffect(c, 0x8fe38a, 2.6); ringEffect(c, 0xd8ffb0, 5.0);
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.0, player.pos.z), 0x9ff08f, 36, 4.5, 0.9, 0.1);
+          sound.potion(); shake = Math.max(shake, 0.25);
+          var heal = Math.round(player.maxHp * 0.18);
+          player.hp = Math.min(player.maxHp, player.hp + heal);
+          var dmgN = Math.round(spellDamage() * 0.75);
+          for (var j=0;j<enemies.length;j++){ var en=enemies[j]; if(en.dead) continue; var dn=Math.hypot(en.pos.x-player.pos.x, en.pos.z-player.pos.z); if(dn<5.5) damageEnemy(en, dmgN, false, 'spell'); }
+          floater('+'+heal, new THREE.Vector3(player.pos.x, player.pos.y+2.2, player.pos.z), 'heal');
+          toast('Дар природы! +' + heal + ' HP', 'green');
+        } else if (cls === 'rogue') {
+          ringEffect(c, 0x9aa3ad, 2.4); ringEffect(c, 0x6f7a86, 5.2);
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.0, player.pos.z), 0xaeb8c2, 42, 4.5, 1.0, 0.12);
+          sound.spell(); shake = Math.max(shake, 0.35);
+          player.invuln = Math.max(player.invuln, 0.8);
+          var dmgS = Math.round((meleeDamage()+spellDamage())*0.6);
+          for (var k=0;k<enemies.length;k++){ var es=enemies[k]; if(es.dead) continue; var ds=Math.hypot(es.pos.x-player.pos.x, es.pos.z-player.pos.z); if(ds<5.5) { damageEnemy(es, dmgS, false, 'spell'); es.slow = Math.max(es.slow||0, 1.5); } }
+          hitRemotePlayersInRadius(player.pos, 5.5, Math.round(dmgS*0.7), 'smoke');
+          toast('Дымовая бомба!', 'cyan');
+        } else { // warrior
+          ringEffect(c, 0xffc86a, 2.8); ringEffect(c, 0xff8a3a, 5.5);
+          burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.8, player.pos.z), 0xffc86a, 40, 5, 0.9, 0.1);
+          sound.boss(); shake = Math.max(shake, 0.8);
+          var dmgB = Math.round((spellDamage() + meleeDamage()) * 0.8);
+          for (var m=0;m<enemies.length;m++){ var ew=enemies[m]; if(ew.dead) continue; var dw=Math.hypot(ew.pos.x-player.pos.x, ew.pos.z-player.pos.z); if(dw<7.5) damageEnemy(ew, dmgB, false, 'spell'); }
+          var pvpB = hitRemotePlayersInRadius(player.pos, 7.5, Math.round(dmgB * 0.7), 'slam');
+          if (pvpB > 0) toast('PvP: боевой клич задел врага!', 'red');
+          var healW = Math.round(player.maxHp * 0.08);
+          player.hp = Math.min(player.maxHp, player.hp + healW);
+          floater('+'+healW, new THREE.Vector3(player.pos.x, player.pos.y+2.2, player.pos.z), 'heal');
+          toast('Боевой клич! +' + healW + ' HP', 'gold');
         }
-        var pvpN = hitRemotePlayersInRadius(player.pos, 7.5, Math.round(dmg * 0.7), 'slam');
-        if (pvpN > 0) toast('PvP: ударная волна!', 'red');
-        var ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.2, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffc86a, transparent: true, opacity: 0.9 }));
-        ring.rotation.x = -Math.PI / 2; ring.position.copy(c); scene.add(ring);
-        slashes.push({ mesh: ring, life: 0.6, grow: true });
       }
 
       var TRADER_GOODS = [
@@ -4002,6 +4122,23 @@
         var achList = $('achList');
         if (achList) achList.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Открыто: ' + achDone + '/' + ACHIEVEMENTS.length + '</div>' + achHtml;
       }
+      function refreshAbilityUI(){
+        var slots = [1,2,3];
+        for (var i=0;i<slots.length;i++){
+          var slot = slots[i];
+          var def = abilityDef(slot);
+          var icon = document.getElementById('abIcon'+slot);
+          var name = document.getElementById('abName'+slot);
+          var box = document.getElementById('abSlot'+slot);
+          if(icon) icon.textContent = def.icon;
+          if(name) name.textContent = def.name;
+          if(box){
+            var locked = (player.level||1) < def.minLevel;
+            box.style.opacity = locked ? '0.45' : '';
+            box.title = locked ? (def.name + ' (откроется на ' + def.minLevel + ' ур.)') : (def.name + ' • ' + def.mp + ' маны • ' + def.cd + 'с');
+          }
+        }
+      }
       function updateHUD() {
         checkAchievements();
         setBar('hpFill', player.hp, player.maxHp, 'hpText');
@@ -4012,7 +4149,9 @@
         $('heroLevel').textContent = player.level;
         var hc = $('heroClass'); if (hc) hc.textContent = getClassDef(player.classId || selectedClass).name;
         $('goldText').textContent = player.gold;
+        var rt=$('rubyText'); if(rt) rt.textContent = player.rubies || 0;
         $('potionText').textContent = player.potions;
+        refreshAbilityUI();
         $('slotPotions').textContent = player.potions;
         var pvpEl = $('pvpState');
         if (pvpEl) { pvpEl.textContent = pvpEnabled ? 'ВКЛ' : 'ВЫКЛ'; pvpEl.style.color = pvpEnabled ? '#ff8a8a' : '#9bb0bf'; }
@@ -4049,9 +4188,9 @@
           ['attack', player.attackCd / Math.max(0.2, (currentWeapon().speed || 0.48))],
           ['spell', player.spellCd / 0.68],
           ['dodge', player.dodgeCd / 0.9],
-          ['nova', (player.novaCd || 0) / 8],
-          ['dash', (player.dashCd || 0) / 6],
-          ['slam', (player.slamCd || 0) / 10],
+          ['nova', (player.novaCd || 0) / Math.max(1, abilityDef(1).cd)],
+          ['dash', (player.dashCd || 0) / Math.max(1, abilityDef(2).cd)],
+          ['slam', (player.slamCd || 0) / Math.max(1, abilityDef(3).cd)],
           ['potion', 0]
         ];
         for (var i = 0; i < cds.length; i++) {
@@ -4108,6 +4247,7 @@
       function updateInvPanel() {
         $('iPotions').textContent = player.potions;
         $('iGold').textContent = player.gold;
+        var ir=$('iRubies'); if(ir) ir.textContent = player.rubies || 0;
         $('iKills').textContent = player.kills;
         $('iCrits').textContent = player.crits;
         $('iSpells').textContent = player.spells;
@@ -4193,16 +4333,18 @@
             stateText = spent > 0 ? 'Вложено ' + spent + ' очков' : 'Нет вложенных очков';
           } else if (sp.id === 'teleport') stateText = activeDungeon ? 'Недоступно в подземелье' : 'Мгновенно';
           else stateText = 'Доступно';
-          var btnText = locked ? ('Уровень ' + sp.minLevel) :
+          var cur = sp.currency === 'rubies' ? 'rubies' : 'gold';
+          var canAfford = cur === 'rubies' ? ((player.rubies||0) >= (sp.price||0)) : ((player.gold||0) >= (sp.price||0));
+          var btnText = locked ? ('Нужен ' + sp.minLevel + ' ур.') :
             (sp.id === 'aura' && count > 0 ? (player.aura ? 'Выключить' : 'Включить') :
-              (maxed ? 'Максимум' : ('Купить ' + sp.price)));
-          var disabled = locked || maxed ||
+              (maxed ? 'Максимум' : ('Купить ' + sp.price + (cur==='rubies'?' 💎':''))));
+          var disabled = locked || maxed || (!canAfford && !(sp.id==='aura' && count>0)) ||
             (sp.id === 'respec' && spentSkillPoints() <= 0) ||
             (sp.id === 'teleport' && !!activeDungeon);
           html += '<div class="shopCard' + (sp.vip ? ' vip' : '') + (count > 0 ? ' owned' : '') + '">' +
             '<div class="top"><span class="ico">' + sp.icon + '</span><b>' + sp.name + '</b></div>' +
             '<small>' + sp.desc + '</small>' +
-            '<div class="buy"><span class="price">' + (count > 0 && isUpgrade ? stateText : sp.price + ' зол.') + '</span>' +
+            '<div class="buy"><span class="price">' + (count > 0 && isUpgrade ? stateText : (sp.price + (cur==='rubies'?' 💎':' зол.'))) + '</span>' +
             '<button class="btn small" data-spend="' + sp.id + '" ' + (disabled ? 'disabled' : '') + '>' + btnText + '</button></div>' +
             '<div style="font-size:10px;color:var(--muted);margin-top:4px">' + stateText + '</div>' +
             '</div>';
@@ -4280,6 +4422,7 @@
           renderSpendCards(SPEND_ITEMS, spendGrid);
         }
         $('shopGold').textContent = player.gold;
+        var sr=$('shopRubies'); if(sr) sr.textContent = player.rubies || 0;
       }
 
       function effectivePrice(price) {
@@ -4370,11 +4513,22 @@
         if (id === 'lucky') {
           var roll = Math.random();
           if (roll < 0.07) { player.gold += 320; return 'Джекпот! +320 золота'; }
-          if (roll < 0.26) { player.gold += 120; return 'Крупная награда: +120 золота'; }
-          if (roll < 0.58) { player.gold += 45; return 'Небольшая награда: +45 золота'; }
-          if (roll < 0.82) { player.potions++; return 'В сундуке зелье исцеления'; }
+          if (roll < 0.26) { player.gold += 120; return 'Хорошая находка: +120 золота'; }
+          if (roll < 0.58) { player.gold += 45; return 'Небольшая находка: +45 золота'; }
+          if (roll < 0.82) { player.potions++; return 'В сундуке зелье лечения'; }
           player.gold += 12;
-          return 'Пара монет: +12 золота';
+          return 'Мало, но золото: +12 золота';
+        }
+        if (id === 'rubyChest') {
+          var rg = 80 + Math.floor(Math.random()*90);
+          player.gold += rg; player.goldEarned = (player.goldEarned||0) + rg;
+          player.potions = (player.potions||0) + 1;
+          return 'Рубиновый сундук: +' + rg + ' золота и +1 зелье';
+        }
+        if (id === 'rubyBoost') {
+          player.hp = player.maxHp; player.mp = player.maxMp; player.stamina = player.maxStamina;
+          gainXp(120);
+          return 'Рубиновый заряд: ресурсы восстановлены и +120 опыта';
         }
         return null;
       }
@@ -4444,9 +4598,14 @@
           toast('Силы уже полны', 'cyan');
           return;
         }
-        var onlinePurchase = !!(NET && NET.getUser() && gameMode === 'online' && NET.isConnected());
-        var price = onlinePurchase ? item.price : effectivePrice(item.price);
-        if (player.gold < price) { toast('Не хватает золота', 'red'); return; }
+        var useRubies = item.currency === 'rubies';
+        var onlinePurchase = !useRubies && !!(NET && NET.getUser() && gameMode === 'online' && NET.isConnected());
+        var price = useRubies ? (item.price||0) : (onlinePurchase ? item.price : effectivePrice(item.price));
+        if (useRubies) {
+          if ((player.rubies||0) < price) { toast('Не хватает рубинов 💎', 'red'); return; }
+        } else {
+          if (player.gold < price) { toast('Не хватает золота', 'red'); return; }
+        }
 
         if (onlinePurchase) {
           setCloudStatus('☁ Покупка на сервере…');
@@ -4495,10 +4654,12 @@
           return;
         }
 
-        player.gold -= price;
+        if (useRubies) player.rubies = (player.rubies||0) - price;
+        else player.gold -= price;
         var text = applySpendLocal(item);
         if (!text) {
-          player.gold += price;
+          if (useRubies) player.rubies = (player.rubies||0) + price;
+          else player.gold += price;
           toast('Нельзя применить', 'red');
           return;
         }
@@ -4655,7 +4816,7 @@
         return {
           v: 6, classId: player.classId || 'warrior', level: player.level, xp: player.xp, xpNext: player.xpNext,
           str: player.str, agi: player.agi, int: player.int, skillPoints: player.skillPoints,
-          hp: player.hp, mp: player.mp, gold: player.gold, potions: player.potions,
+          hp: player.hp, mp: player.mp, gold: player.gold, rubies: player.rubies || 0, potions: player.potions,
           kills: player.kills, crits: player.crits, spells: player.spells, deaths: player.deaths,
           goldEarned: player.goldEarned || 0, chestsOpened: player.chestsOpened || 0,
           bossesKilled: player.bossesKilled || 0, talks: player.talks || 0, trades: player.trades || 0,
@@ -4739,7 +4900,9 @@
           player.hp = clamp(Number(d.hp) || player.maxHp, 1, player.maxHp);
           player.mp = clamp(Number(d.mp) || 0, 0, player.maxMp);
           player.stamina = player.maxStamina;
-          player.gold = Number(d.gold) || 0; player.potions = Number(d.potions) || 0;
+          player.gold = Number(d.gold) || 0;
+          player.rubies = Math.max(0, Math.floor(Number(d.rubies) || 0));
+          player.potions = Number(d.potions) || 0;
           player.kills = d.kills || 0; player.crits = d.crits || 0;
           player.spells = d.spells || 0; player.deaths = d.deaths || 0;
           if (d.gear) {
@@ -4827,7 +4990,7 @@
         player.marketClaims = {};
         player.aura = false;
         recalcStats(true);
-        player.gold = 25; player.potions = 3;
+        player.gold = 25; player.rubies = 5; player.potions = 3;
         gear.owned = defaultGear().owned;
         gear.owned[cd.weapon] = true; gear.owned[cd.armor] = true;
         gear.weapon = cd.weapon; gear.armor = cd.armor;

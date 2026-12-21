@@ -462,7 +462,7 @@
       <div class="questProgress"><div id="questFill"></div></div>
       <div id="questCount">0 / 8</div>
       <div id="sideQuestLine" style="font-size:11px;color:var(--muted);margin-top:7px;line-height:1.5"></div>
-      <div class="wallet"><span>Золото <b id="goldText">0</b></span><span>Зелья <b id="potionText">3</b></span></div>
+      <div class="wallet"><span>Золото <b id="goldText">0</b></span><span>Рубины <b id="rubyText">0</b></span><span>Зелья <b id="potionText">3</b></span></div>
     </div>
 
     <div id="bossPanel" class="glass hidden">
@@ -483,9 +483,9 @@
       <div class="slot" data-slot="attack"><span class="key">ЛКМ</span><span class="icon">⚔</span><span class="nm">Удар</span><div class="cd"></div></div>
       <div class="slot" data-slot="spell"><span class="key">ПКМ</span><span class="icon">✦</span><span class="nm">Чары</span><div class="cd"></div></div>
       <div class="slot" data-slot="dodge"><span class="key">SPACE</span><span class="icon">➤</span><span class="nm">Рывок</span><div class="cd"></div></div>
-      <div class="slot" data-slot="nova"><span class="key">R</span><span class="icon">🔥</span><span class="nm">Нова</span><div class="cd"></div></div>
-      <div class="slot" data-slot="dash"><span class="key">F</span><span class="icon">🜁</span><span class="nm">Тень</span><div class="cd"></div></div>
-      <div class="slot" data-slot="slam"><span class="key">3</span><span class="icon">💥</span><span class="nm">Волна</span><div class="cd"></div></div>
+      <div class="slot" data-slot="nova" id="abSlot1"><span class="key">R</span><span class="icon" id="abIcon1">🔥</span><span class="nm" id="abName1">Нова</span><div class="cd"></div></div>
+      <div class="slot" data-slot="dash" id="abSlot2"><span class="key">F</span><span class="icon" id="abIcon2">🜁</span><span class="nm" id="abName2">Тень</span><div class="cd"></div></div>
+      <div class="slot" data-slot="slam" id="abSlot3"><span class="key">3</span><span class="icon" id="abIcon3">💥</span><span class="nm" id="abName3">Волна</span><div class="cd"></div></div>
       <div class="slot" data-slot="potion"><span class="key">Q</span><span class="icon">🧪</span><span class="nm">Лечение</span><div class="cd"></div><span class="cnt" id="slotPotions">3</span></div>
     </div>
 
@@ -731,6 +731,7 @@
     <button class="btn cyan" id="btnOpenSpend" style="width:100%;margin-top:2px">💰 Траты: зелья, улучшения, порталы</button>
     <button class="btn" id="btnOpenVip" style="width:100%;margin-top:2px;color:#d9b3ff;border-color:rgba(183,124,255,.45)">♛ VIP-магазин: крылья, корона, спутник</button>
     <div class="invItem"><div class="ico">💰</div><div class="txt"><b>Золото</b><small>Добыча с поверженных врагов</small></div><span class="val" id="iGold" style="color:var(--gold)">0</span></div>
+    <div class="invItem"><div class="ico">💎</div><div class="txt"><b>Рубины</b><small>Редкая валюта за боссов, задания и уровни</small></div><span class="val" id="iRubies" style="color:#ff7aa8">0</span></div>
     <div class="panelTitle" style="margin-top:18px">Статистика похода</div>
     <div class="statGrid">
       <div class="statCell"><span>Убито врагов</span><b id="iKills">0</b></div>
@@ -760,7 +761,7 @@
       <button class="btn small" data-shoptab="spend">💰 Траты</button>
       <button class="btn small vip" data-shoptab="vip">♛ VIP</button>
     </div>
-    <div class="shopHead"><span id="shopHeadText">Оружие и броня · экипируется сразу после покупки</span><span>Золото: <b id="shopGold">0</b></span></div>
+    <div class="shopHead"><span id="shopHeadText">Оружие и броня · экипируется сразу после покупки</span><span>Золото: <b id="shopGold">0</b> · Рубины: <b id="shopRubies">0</b></span></div>
     <div class="shopGrid" id="shopGrid"></div>
     <div class="shopGrid hidden" id="shopMarket"></div>
     <div class="shopGrid hidden" id="shopSpend"></div>
