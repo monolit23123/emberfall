@@ -1,765 +1,168 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Эмберфолл — Приключение</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1522'/%3E%3Ctext x='32' y='46' font-size='36' text-anchor='middle' fill='%23e7c37a'%3E%E2%9A%94%3C/text%3E%3C/svg%3E">
-<style>
-  :root {
-    --gold: #e7c37a;
-    --gold-dim: #9a7a45;
-    --cyan: #6be4ff;
-    --cyan-dim: #2c7f96;
-    --red: #ff5c6c;
-    --green: #6fe3a0;
-    --panel: rgba(10, 16, 26, .78);
-    --panel-solid: #0d1522;
-    --stroke: rgba(231, 195, 122, .28);
-    --text: #e8eef5;
-    --muted: #93a4b8;
-  }
-
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-
-  html, body {
-    width: 100%; height: 100%; overflow: hidden;
-    background: #05080e;
-    color: var(--text);
-    font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
-    user-select: none;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  canvas#view { display: block; width: 100%; height: 100%; outline: none; }
-
-  #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-  .hidden { display: none !important; }
-
-  /* ---------- Загрузка ---------- */
-  #loading {
-    position: fixed; inset: 0; z-index: 100;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: radial-gradient(circle at 50% 35%, #5ec8ff 0%, #2a6ea0 28%, #17395a 58%, #08111d 100%);
-    gap: 18px; text-align: center; padding: 24px;
-  }
-  #loading .sigil {
-    width: 74px; height: 74px; border: 2px solid var(--gold-dim);
-    border-top-color: var(--gold); border-radius: 50%;
-    animation: spin 1.4s linear infinite;
-    box-shadow: 0 0 35px rgba(231,195,122,.18), inset 0 0 25px rgba(231,195,122,.08);
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  #loading h2 { font-weight: 500; letter-spacing: .28em; font-size: 15px; color: var(--gold); text-transform: uppercase; }
-  #loading p { max-width: 480px; color: var(--muted); font-size: 13px; line-height: 1.6; }
-  #loading code { color: var(--cyan); }
-
-  /* ---------- Экраны ---------- */
-  .screen {
-    position: fixed; inset: 0; z-index: 50; pointer-events: auto;
-    display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(ellipse at 50% 35%, rgba(12,27,42,.72), rgba(3,6,11,.96));
-    backdrop-filter: blur(7px);
-  }
-  .screen .card {
-    width: min(680px, 92vw); max-height: 92vh; overflow-y: auto;
-    background: linear-gradient(160deg, rgba(18,29,45,.94), rgba(8,13,21,.96));
-    border: 1px solid var(--stroke); border-radius: 18px;
-    box-shadow: 0 30px 90px rgba(0,0,0,.7), inset 0 1px rgba(255,255,255,.05);
-    padding: 38px 42px; text-align: center;
-  }
-  .screen h1 {
-    font-size: clamp(32px, 6vw, 56px); font-weight: 300; letter-spacing: .16em;
-    text-transform: uppercase;
-    background: linear-gradient(180deg, #fff4d6, var(--gold) 55%, #8f6a32);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-    text-shadow: 0 0 40px rgba(231,195,122,.18);
-  }
-  .screen .sub { color: var(--cyan); font-size: 12px; letter-spacing: .35em; text-transform: uppercase; margin: 10px 0 22px; }
-  .screen .desc { color: #b8c6d6; line-height: 1.75; font-size: 14px; max-width: 500px; margin: 0 auto 24px; }
-  .screen .rule { height: 1px; background: linear-gradient(90deg, transparent, var(--stroke), transparent); margin: 24px 0; }
-
-  /* ---------- Яркое главное меню ---------- */
-  #startScreen {
-    background:
-      radial-gradient(ellipse at 50% 15%, rgba(255, 244, 180, .55), transparent 28%),
-      radial-gradient(ellipse at 20% 20%, rgba(120, 228, 255, .35), transparent 30%),
-      radial-gradient(ellipse at 80% 30%, rgba(255, 170, 90, .28), transparent 28%),
-      linear-gradient(180deg, #7fd8ff 0%, #4ca8dc 22%, #2f7a78 48%, #3f7b45 62%, #1a2f1f 100%);
-    overflow: hidden;
-  }
-  #startScreen::before, #startScreen::after {
-    content: '';
-    position: absolute; border-radius: 50%; pointer-events: none;
-    filter: blur(2px);
-  }
-  #startScreen::before {
-    width: 420px; height: 420px; left: -80px; top: -80px;
-    background: radial-gradient(circle at 35% 35%, #fff8b8, #ffd36a 40%, rgba(255,140,60,0) 72%);
-    opacity: .75;
-  }
-  #startScreen::after {
-    width: 260px; height: 260px; right: 8%; top: 10%;
-    background: radial-gradient(circle at 30% 30%, #ffffff, #9be8ff 35%, rgba(155,232,255,0) 72%);
-    opacity: .45;
-  }
-  #startScreen .card {
-    width: min(980px, 94vw);
-    display: grid; grid-template-columns: 1.05fr .95fr; gap: 22px; align-items: stretch;
-    text-align: left; padding: 28px;
-    background: linear-gradient(160deg, rgba(255,251,235,.92), rgba(227,246,255,.88) 45%, rgba(236,255,228,.86));
-    border: 1px solid rgba(255,255,255,.65);
-    box-shadow: 0 30px 100px rgba(15,35,30,.35), inset 0 1px rgba(255,255,255,.8);
-  }
-  #startScreen .heroArt {
-    position: relative; min-height: 420px; border-radius: 16px; overflow: hidden;
-    background: linear-gradient(180deg, #87ddff 0%, #7ed0ff 35%, #8fe08a 58%, #58a85a 100%);
-    border: 1px solid rgba(255,255,255,.6);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.35);
-  }
-  #startScreen .heroArt .sun { position:absolute; left:52px; top:34px; width:110px; height:110px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #fffad0, #ffd86a 55%, #ffad42); box-shadow:0 0 60px rgba(255,220,120,.9); }
-  #startScreen .heroArt .cloud { position:absolute; background:#fff; border-radius:999px; opacity:.85; }
-  #startScreen .heroArt .cloud::before, #startScreen .heroArt .cloud::after { content:''; position:absolute; background:#fff; border-radius:50%; }
-  #startScreen .heroArt .c1 { width:120px; height:42px; left:170px; top:58px; }
-  #startScreen .heroArt .c1::before { width:52px; height:52px; left:18px; top:-20px; }
-  #startScreen .heroArt .c1::after { width:64px; height:64px; right:12px; top:-28px; }
-  #startScreen .heroArt .c2 { width:100px; height:36px; right:60px; top:100px; opacity:.75; }
-  #startScreen .heroArt .c2::before { width:44px; height:44px; left:12px; top:-16px; }
-  #startScreen .heroArt .c2::after { width:50px; height:50px; right:10px; top:-22px; }
-  #startScreen .heroArt .mountain { position:absolute; bottom:120px; width:0; height:0; border-left:140px solid transparent; border-right:140px solid transparent; border-bottom:190px solid #6ea7c8; }
-  #startScreen .heroArt .m1 { left:-10px; border-bottom-color:#79b6d6; }
-  #startScreen .heroArt .m2 { left:120px; bottom:110px; border-left-width:170px; border-right-width:170px; border-bottom-width:240px; border-bottom-color:#5a96be; }
-  #startScreen .heroArt .m3 { right:-30px; border-bottom-color:#6fa4c8; }
-  #startScreen .heroArt .ground { position:absolute; left:-5%; right:-5%; bottom:-40px; height:180px; background:radial-gradient(ellipse at 50% 0%, #9be06d, #5caf4d 60%, #3f8e45); border-radius:50% 50% 0 0; }
-  #startScreen .heroArt .path { position:absolute; left:50%; bottom:-10px; width:170px; height:220px; transform:translateX(-50%); background:linear-gradient(180deg,#e7d39a,#caa86a); clip-path:polygon(40% 0,60% 0,100% 100%,0 100%); opacity:.95; }
-  #startScreen .heroArt .tree { position:absolute; bottom:88px; width:18px; height:70px; background:#7a4f2d; border-radius:8px; }
-  #startScreen .heroArt .tree::before { content:''; position:absolute; left:50%; bottom:38px; transform:translateX(-50%); width:90px; height:90px; background:radial-gradient(circle at 35% 30%, #9ae86a, #43a84a 70%); border-radius:50%; box-shadow:-22px 18px 0 -8px #4fb14f, 22px 18px 0 -8px #3f9f46; }
-  #startScreen .heroArt .t1 { left:40px; } #startScreen .heroArt .t2 { right:50px; transform:scale(.9); }
-  #startScreen .heroArt .crystal { position:absolute; right:110px; bottom:120px; width:26px; height:70px; background:linear-gradient(180deg,#dfffff,#7fe8ff 60%,#39a7d8); clip-path:polygon(50% 0,100% 35%,80% 100%,20% 100%,0 35%); box-shadow:0 0 24px rgba(120,235,255,.9); }
-  #startScreen .heroArt .crystal.c2c { right:82px; bottom:110px; transform:scale(.7); opacity:.9; }
-  #startScreen .heroArt .fox { position:absolute; left:110px; bottom:96px; font-size:42px; filter:drop-shadow(0 8px 8px rgba(0,0,0,.2)); }
-  #startScreen .heroArt .hero { position:absolute; left:50%; bottom:78px; transform:translateX(-50%); font-size:86px; filter:drop-shadow(0 14px 14px rgba(0,0,0,.25)); }
-  #startScreen .heroArt .badge { position:absolute; left:18px; bottom:18px; padding:10px 14px; border-radius:12px; background:rgba(255,255,255,.72); color:#24506a; font-size:12px; font-weight:700; box-shadow:0 8px 20px rgba(0,0,0,.12); }
-  #startScreen .menuPane { padding:8px 4px 4px; }
-  #startScreen h1 {
-    font-size: clamp(40px, 5vw, 68px); line-height:.95; margin-bottom:8px;
-    background: linear-gradient(180deg, #ffb23f, #ff7a2a 45%, #d94f1f);
-    -webkit-background-clip:text; background-clip:text; color:transparent;
-    text-shadow:none; letter-spacing:.08em;
-  }
-  #startScreen .sub { color:#2f7ea8; font-size:14px; letter-spacing:.28em; margin:10px 0 16px; font-weight:700; }
-  #startScreen .desc { color:#35566d; max-width:none; margin:0 0 14px; font-size:15px; line-height:1.7; }
-  #startScreen .rule { background: linear-gradient(90deg, rgba(255,140,60,.0), rgba(255,140,60,.45), rgba(47,126,168,.35), rgba(47,126,168,0)); }
-  #startScreen .keys div { color:#446173; }
-  #startScreen kbd { background:linear-gradient(180deg,#fff7df,#ffdca8); color:#7a4a12; border-color:#e8bf76; }
-  #startScreen .btn { border-color: rgba(58,120,90,.25); color:#2f6f57; background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(230,247,236,.9)); }
-  #startScreen .btn.primary { background:linear-gradient(180deg,#ffcf5a,#ff9a2f); color:#5a2d00; border-color:#ffd98a; box-shadow:0 10px 24px rgba(255,140,50,.28); }
-  #startScreen .btn.selected { color:#1f6aa5; border-color:rgba(31,106,165,.35); background:linear-gradient(180deg,#eaf8ff,#d8f1ff); box-shadow:none; }
-  #startScreen .accountBox { background:rgba(255,255,255,.55); border-color:rgba(70,130,160,.18); }
-  #startScreen .authHint, #startScreen .accountRow small { color:#567487; }
-  #startScreen .authForm input { background:rgba(255,255,255,.8); color:#23485f; border-color:rgba(70,130,160,.2); }
-  #startScreen .authForm input:focus { border-color:rgba(47,126,168,.55); box-shadow:0 0 0 3px rgba(47,126,168,.1); }
-  #startScreen .modeBadge { color:#1f6aa5; border-color:rgba(31,106,165,.25); background:rgba(255,255,255,.65); }
-  @media (max-width: 900px) { #startScreen .card { grid-template-columns: 1fr; } #startScreen .heroArt { min-height: 260px; } }
-
-  .keys { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px 22px; text-align: left; max-width: 480px; margin: 0 auto 26px; }
-  .keys div { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; }
-  kbd {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-width: 30px; height: 25px; padding: 0 7px;
-    background: linear-gradient(180deg, #26384d, #162333);
-    border: 1px solid rgba(255,255,255,.14); border-bottom-width: 2px;
-    border-radius: 5px; color: #e9f1fa; font: 600 11px/1 "Segoe UI", sans-serif;
-    white-space: nowrap; flex-shrink: 0;
-  }
-
-  .btn {
-    pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    padding: 13px 28px; margin: 5px; border-radius: 8px; border: 1px solid var(--stroke);
-    background: linear-gradient(180deg, rgba(231,195,122,.16), rgba(231,195,122,.05));
-    color: var(--gold); font: 600 13px/1 "Segoe UI", sans-serif;
-    letter-spacing: .12em; text-transform: uppercase;
-    transition: transform .15s, background .15s, box-shadow .15s;
-  }
-  .btn:hover { transform: translateY(-2px); background: linear-gradient(180deg, rgba(231,195,122,.28), rgba(231,195,122,.1)); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-  .btn.primary { background: linear-gradient(180deg, #e7c37a, #ab8344); color: #17110a; border-color: #f3dca6; }
-  .btn.primary:hover { box-shadow: 0 8px 30px rgba(231,195,122,.3); }
-  .btn.cyan { background: linear-gradient(180deg, rgba(107,228,255,.2), rgba(107,228,255,.05)); color: var(--cyan); border-color: rgba(107,228,255,.35); }
-  .btn.small { padding: 8px 14px; font-size: 11px; }
-  .btn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
-
-  /* ---------- HUD ---------- */
-  #hud { position: absolute; inset: 0; }
-
-  .glass {
-    background: var(--panel); border: 1px solid var(--stroke);
-    border-radius: 12px; backdrop-filter: blur(10px);
-    box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px rgba(255,255,255,.04);
-  }
-
-  #heroPanel { position: absolute; left: 22px; top: 20px; width: 292px; padding: 14px 16px 15px; }
-  .heroTop { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-  .avatar {
-    width: 48px; height: 48px; flex-shrink: 0; border-radius: 10px;
-    background: radial-gradient(circle at 35% 25%, #3e6f8c, #14283c 65%);
-    border: 1px solid rgba(231,195,122,.45);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 22px; box-shadow: inset 0 0 18px rgba(107,228,255,.14);
-  }
-  .heroName { font-size: 14px; font-weight: 600; letter-spacing: .04em; }
-  .heroMeta { font-size: 11px; color: var(--muted); margin-top: 3px; }
-  .heroMeta b { color: var(--gold); font-weight: 600; }
-  .bar { position: relative; height: 11px; border-radius: 6px; background: rgba(0,0,0,.5); overflow: hidden; margin-bottom: 7px; border: 1px solid rgba(255,255,255,.06); }
-  .bar .fill { height: 100%; border-radius: 5px; transition: width .18s ease-out; }
-  .bar .label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; letter-spacing: .06em; text-shadow: 0 1px 2px #000; }
-  .fill.hp { background: linear-gradient(90deg, #8e2233, #ff5c6c); box-shadow: 0 0 12px rgba(255,92,108,.45); }
-  .fill.mp { background: linear-gradient(90deg, #1c5b8a, #6be4ff); box-shadow: 0 0 12px rgba(107,228,255,.4); }
-  .fill.sp { background: linear-gradient(90deg, #6d7a22, #cfe36b); }
-  .fill.xp { background: linear-gradient(90deg, #6a4a1c, #e7c37a); }
-  .barRow { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin: 9px 0 4px; text-transform: uppercase; letter-spacing: .1em; }
-  .barRow span:last-child { color: #cfdae6; }
-
-  #questPanel { position: absolute; right: 22px; top: 20px; width: 268px; padding: 14px 16px; }
-  .panelTitle { font-size: 10px; letter-spacing: .22em; text-transform: uppercase; color: var(--gold); margin-bottom: 9px; display: flex; align-items: center; gap: 7px; }
-  .panelTitle::before { content: ''; width: 14px; height: 1px; background: var(--gold); }
-  #questName { font-size: 14px; font-weight: 600; margin-bottom: 5px; }
-  #questDesc { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin-bottom: 11px; }
-  .questProgress { height: 5px; background: rgba(0,0,0,.5); border-radius: 3px; overflow: hidden; }
-  .questProgress div { height: 100%; background: linear-gradient(90deg, var(--cyan-dim), var(--cyan)); width: 0; transition: width .3s; }
-  #questCount { font-size: 10px; color: var(--cyan); margin-top: 6px; text-align: right; }
-  .wallet { display: flex; justify-content: space-between; margin-top: 13px; padding-top: 11px; border-top: 1px solid rgba(255,255,255,.07); font-size: 12px; }
-  .wallet span { color: var(--muted); }
-  .wallet b { color: var(--gold); font-weight: 600; }
-
-  #hotbar { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; gap: 9px; padding: 9px; }
-  .slot {
-    position: relative; width: 64px; height: 64px; border-radius: 9px;
-    background: linear-gradient(160deg, rgba(40,56,76,.85), rgba(14,22,34,.9));
-    border: 1px solid rgba(255,255,255,.1);
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    overflow: hidden; transition: border-color .15s, transform .15s;
-  }
-  .slot:hover { border-color: var(--gold); transform: translateY(-2px); }
-  .slot .icon { font-size: 24px; line-height: 1; filter: drop-shadow(0 2px 5px rgba(0,0,0,.6)); }
-  .slot .key { position: absolute; top: 3px; left: 5px; font-size: 9px; color: var(--gold); font-weight: 700; }
-  .slot .nm { font-size: 8px; color: var(--muted); margin-top: 4px; text-transform: uppercase; letter-spacing: .06em; }
-  .slot .cd { position: absolute; inset: 0; background: rgba(4,8,14,.78); transform-origin: bottom; transform: scaleY(0); pointer-events: none; }
-  .slot .cnt { position: absolute; right: 5px; bottom: 4px; font-size: 10px; font-weight: 700; color: var(--cyan); }
-  .slot.active { border-color: var(--cyan); box-shadow: 0 0 16px rgba(107,228,255,.22); }
-
-  #minimapWrap { position: absolute; right: 22px; bottom: 24px; width: 176px; height: 176px; padding: 8px; }
-  #minimap { width: 100%; height: 100%; border-radius: 8px; display: block; }
-  #minimapWrap .mmTitle { position: absolute; top: 12px; left: 16px; font-size: 9px; letter-spacing: .18em; color: var(--gold); text-transform: uppercase; }
-  #coords { position: absolute; bottom: 12px; right: 16px; font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; }
-
-  #hintBar { position: absolute; left: 22px; bottom: 24px; padding: 10px 14px; font-size: 11px; color: var(--muted); line-height: 1.7; }
-  #hintBar b { color: var(--gold); font-weight: 600; }
-
-  #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border: 1px solid rgba(255,255,255,.55); border-radius: 50%; box-shadow: 0 0 6px rgba(0,0,0,.8); }
-
-  #interact { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); padding: 9px 18px; font-size: 13px; color: var(--gold); white-space: nowrap; }
-
-  #toasts { position: absolute; left: 50%; top: 16%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 7px; width: max-content; }
-  .toast {
-    padding: 9px 18px; font-size: 13px; border-radius: 8px;
-    background: rgba(10,18,28,.86); border: 1px solid var(--stroke); backdrop-filter: blur(8px);
-    animation: toastIn .3s ease-out, toastOut .4s ease-in forwards;
-    animation-delay: 0s, 2.6s; box-shadow: 0 8px 25px rgba(0,0,0,.4);
-  }
-  .toast.gold { color: var(--gold); border-color: rgba(231,195,122,.5); }
-  .toast.cyan { color: var(--cyan); border-color: rgba(107,228,255,.45); }
-  .toast.red { color: var(--red); border-color: rgba(255,92,108,.45); }
-  @keyframes toastIn { from { opacity: 0; transform: translateY(-12px) scale(.95); } }
-  @keyframes toastOut { to { opacity: 0; transform: translateY(-10px); } }
-
-  #floaters { position: absolute; inset: 0; overflow: hidden; }
-  .floater { position: absolute; font-size: 17px; font-weight: 800; text-shadow: 0 2px 6px #000, 0 0 12px currentColor; transform: translate(-50%,-50%); animation: floatUp .9s ease-out forwards; }
-  .floater.dmg { color: #ffdf8b; }
-  .floater.crit { color: #ff7a5c; font-size: 23px; }
-  .floater.heal { color: var(--green); }
-  .floater.mana { color: var(--cyan); }
-  @keyframes floatUp { to { opacity: 0; transform: translate(-50%, -130%) scale(1.15); } }
-
-  #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 52%, rgba(2,5,10,.55) 100%); }
-  #hurtFlash { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 35%, rgba(190,25,40,.5) 100%); opacity: 0; transition: opacity .25s; }
-
-  /* ---------- Панели ---------- */
-  .panel {
-    position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
-    width: min(620px, 92vw); max-height: 82vh; overflow-y: auto;
-    padding: 24px 28px; pointer-events: auto;
-  }
-  .panel .close { position: absolute; right: 14px; top: 12px; cursor: pointer; color: var(--muted); font-size: 20px; background: none; border: 0; padding: 4px 8px; }
-  .panel .close:hover { color: var(--gold); }
-  .panel h3 { font-size: 20px; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); margin-bottom: 18px; }
-  .statGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .statCell { padding: 12px 14px; border: 1px solid rgba(255,255,255,.07); border-radius: 8px; background: rgba(255,255,255,.025); display: flex; justify-content: space-between; align-items: center; }
-  .statCell span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-  .statCell b { font-size: 17px; font-weight: 600; color: var(--text); }
-  .skillRow { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
-  .skillRow .ico { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 20px; background: rgba(107,228,255,.08); border: 1px solid rgba(107,228,255,.2); }
-  .skillRow .info { flex: 1; }
-  .skillRow .info b { font-size: 13px; display: block; margin-bottom: 3px; }
-  .skillRow .info small { font-size: 11px; color: var(--muted); }
-  .skillRow .val { font-size: 15px; color: var(--cyan); font-weight: 700; margin-right: 6px; }
-  .invItem { display: flex; align-items: center; gap: 14px; padding: 12px; border: 1px solid rgba(255,255,255,.07); border-radius: 8px; margin-bottom: 8px; background: rgba(255,255,255,.02); }
-  .invItem .ico { font-size: 26px; }
-  .invItem .txt { flex: 1; }
-  .invItem .txt b { display: block; font-size: 13px; margin-bottom: 3px; }
-  .invItem .txt small { color: var(--muted); font-size: 11px; }
-  .journalEntry { padding: 12px 14px; border-left: 2px solid var(--gold); background: rgba(231,195,122,.05); margin-bottom: 10px; font-size: 13px; line-height: 1.6; }
-  .journalEntry.done { border-color: var(--green); background: rgba(111,227,160,.05); color: var(--muted); }
-  .journalEntry.done b { color: var(--green); }
-  .journalEntry b { color: var(--gold); }
-  .shopHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; font-size: 12px; color: var(--muted); }
-  .shopHead b { color: var(--gold); font-size: 16px; }
-  .shopTabs { display: flex; gap: 8px; margin-bottom: 12px; }
-  .shopTabs .btn { flex: 1; margin: 0; }
-  .shopGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .shopCard { padding: 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; background: rgba(255,255,255,.025); }
-  .shopCard.owned { border-color: rgba(111,227,160,.35); }
-  .shopCard.equipped { border-color: rgba(231,195,122,.55); background: rgba(231,195,122,.05); }
-  .shopCard.vip { border-color: rgba(183,124,255,.35); background: rgba(183,124,255,.05); }
-  .shopCard.vip .top b { color: #d9b3ff; }
-  .shopTabs .btn.vip { color: #e0c2ff; border-color: rgba(183,124,255,.45); }
-  .shopCard .top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-  .shopCard .ico { font-size: 24px; }
-  .shopCard b { display: block; font-size: 13px; }
-  .shopCard small { display: block; color: var(--muted); font-size: 11px; line-height: 1.4; }
-  .shopCard .buy { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
-  .shopCard .price { font-size: 12px; color: var(--gold); }
-  .shopCard .state { font-size: 11px; color: var(--green); }
-  .modeRow { display: flex; gap: 10px; justify-content: center; margin: 14px 0 6px; }
-  .modeBadge { display: inline-block; margin: 0 auto 10px; padding: 5px 14px; border-radius: 999px; font-size: 11px; color: var(--cyan); border: 1px solid rgba(107,228,255,.35); background: rgba(107,228,255,.08); }
-  .btn.selected { border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 0 1px rgba(107,228,255,.18), 0 0 18px rgba(107,228,255,.12); background: linear-gradient(180deg, rgba(107,228,255,.16), rgba(107,228,255,.04)); }
-
-  /* ---------- Аккаунт ---------- */
-  .accountBox {
-    max-width: 480px; margin: 12px auto 6px; padding: 12px;
-    border: 1px solid rgba(255,255,255,.08); border-radius: 10px;
-    background: rgba(255,255,255,.025); text-align: left;
-  }
-  .authTabs { display: flex; gap: 8px; margin-bottom: 10px; }
-  .authTabs .btn { flex: 1; margin: 0; }
-  .authForm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .authForm input, .chatInputRow input {
-    width: 100%; padding: 10px 12px; border-radius: 7px;
-    border: 1px solid rgba(255,255,255,.13); background: rgba(4,8,14,.62);
-    color: var(--text); font: 13px "Segoe UI", sans-serif; outline: none;
-    user-select: text; transition: border-color .15s, box-shadow .15s;
-  }
-  .authForm input:focus, .chatInputRow input:focus {
-    border-color: rgba(107,228,255,.55); box-shadow: 0 0 0 2px rgba(107,228,255,.1);
-  }
-  .authForm #authName, .authForm #authSubmit { grid-column: 1 / -1; }
-  .authError { min-height: 17px; margin-top: 7px; color: var(--red); font-size: 11.5px; line-height: 1.4; }
-  .authHint { color: var(--muted); font-size: 11px; line-height: 1.5; }
-  .accountRow { display: flex; align-items: center; gap: 10px; }
-  .accountAvatar {
-    width: 38px; height: 38px; flex-shrink: 0; border-radius: 9px;
-    display: flex; align-items: center; justify-content: center; font-size: 19px;
-    background: radial-gradient(circle at 35% 25%, #3e6f8c, #14283c 65%);
-    border: 1px solid rgba(231,195,122,.4);
-  }
-  .accountRow b { display: block; font-size: 13px; }
-  .accountRow small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
-  .onlinePill {
-    margin-left: auto; white-space: nowrap; padding: 4px 10px; border-radius: 999px;
-    font-size: 11px; color: var(--cyan); border: 1px solid rgba(107,228,255,.3);
-    background: rgba(107,228,255,.07);
-  }
-  .onlinePill b { display: inline; color: var(--cyan); font-size: 11px; }
-  .accountActions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .accountActions .btn { margin: 0; }
-
-  /* ---------- Чат ---------- */
-  #chatBox {
-    position: absolute; left: 22px; bottom: 96px; width: min(330px, 34vw);
-    padding: 10px 12px; pointer-events: auto;
-  }
-  .chatHead {
-    display: flex; align-items: center; gap: 8px; margin-bottom: 7px;
-    font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--gold);
-  }
-  .chatHead span { margin-left: auto; color: var(--cyan); letter-spacing: .05em; }
-  .chatHead button { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; padding: 0 2px; }
-  .chatHead button:hover { color: var(--gold); }
-  #chatLog { height: 118px; overflow-y: auto; font-size: 12px; line-height: 1.5; padding-right: 4px; }
-  .chatLine { margin-bottom: 4px; color: #cfdae6; overflow-wrap: anywhere; }
-  .chatLine b { color: var(--cyan); font-weight: 600; }
-  .chatLine.system { color: var(--muted); font-style: italic; }
-  .chatInputRow { display: flex; gap: 6px; margin-top: 8px; }
-  .chatInputRow input { flex: 1; padding: 7px 10px; font-size: 12px; }
-  .chatInputRow .btn { margin: 0; padding: 8px 12px; }
-  #onlineLine { margin-top: 6px; color: var(--cyan); }
-  #onlineLine b { color: var(--cyan); }
-
-  #bossPanel {
-    position: absolute; left: 50%; top: 22px; transform: translateX(-50%);
-    width: min(460px, 60vw); padding: 12px 18px 13px; text-align: center;
-    border-color: rgba(255,91,112,.42);
-    box-shadow: 0 10px 40px rgba(120,10,30,.35), inset 0 1px rgba(255,255,255,.05);
-  }
-  #bossName { font-size: 15px; letter-spacing: .18em; text-transform: uppercase; color: #ffd7dd; margin-bottom: 3px; }
-  #bossSub { font-size: 10px; color: var(--muted); margin-top: 7px; letter-spacing: .06em; }
-  #bossPanel .bar { height: 14px; margin: 8px 0 0; border-color: rgba(255,255,255,.1); }
-  .fill.boss { background: linear-gradient(90deg, #5e0f22, #ff5c6c 70%, #ff9aa6); box-shadow: 0 0 18px rgba(255,92,108,.55); }
-  #bossPhase { color: #ffb36c; font-weight: 700; }
-
-  #statsMini { position: absolute; right: 22px; top: 190px; padding: 8px 12px; font-size: 10px; color: var(--muted); text-align: right; line-height: 1.7; }
-  #statsMini b { color: var(--cyan); }
-
-  .resultStats { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; margin: 20px 0 26px; }
-  .resultStats div { padding: 14px; border: 1px solid var(--stroke); border-radius: 8px; }
-  .resultStats b { display: block; font-size: 24px; color: var(--gold); font-weight: 500; }
-  .resultStats span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; }
-
-  @media (max-width: 760px) {
-    #questPanel, #statsMini { display: none; }
-    #heroPanel { width: 230px; left: 12px; top: 12px; }
-    #minimapWrap { width: 120px; height: 120px; right: 12px; bottom: 12px; }
-    #hintBar { display: none; }
-    #hotbar { bottom: 12px; transform: translateX(-50%) scale(.82); }
-    .keys { grid-template-columns: 1fr; }
-    #chatBox { left: 12px; bottom: 84px; width: min(280px, 70vw); }
-    .authForm { grid-template-columns: 1fr; }
-    .authForm #authName, .authForm #authSubmit { grid-column: auto; }
-  }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Эмберфолл — браузерная 3D-RPG: сюжет, боссы, подземелья, кланы, PvP и онлайн-мир. Играй в браузере или скачай бесплатно." />
+  <title>Эмберфолл — браузерная 3D-RPG</title>
+  <style>
+    :root{--bg:#120d0a;--bg2:#1b1410;--line:#6f4a2d;--gold:#f0c36a;--text:#f6ead7;--muted:#d6c3a5;--green:#8fd8a8;--red:#ff8f8f;}
+    *{box-sizing:border-box} html,body{margin:0;min-height:100%;font-family:Georgia,"Times New Roman",serif;color:var(--text);background:#0d0907}
+    body{background:
+      radial-gradient(1000px 500px at 15% 10%, rgba(255,160,70,.18), transparent 60%),
+      radial-gradient(700px 400px at 85% 0%, rgba(120,180,255,.10), transparent 60%),
+      linear-gradient(180deg,#1a120e,#0d0907);}
+    a{color:inherit}
+    .wrap{width:min(1120px,calc(100% - 32px));margin:0 auto}
+    .nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px 0;position:sticky;top:0;background:rgba(13,9,7,.72);backdrop-filter:blur(8px);z-index:5}
+    .brand{font-size:28px;color:var(--gold);font-weight:700;letter-spacing:.03em}
+    .navlinks{display:flex;gap:14px;flex-wrap:wrap}
+    .navlinks a{text-decoration:none;color:#ead9bd;padding:8px 10px;border-radius:8px}
+    .navlinks a:hover{background:rgba(255,255,255,.05)}
+    .hero{display:grid;grid-template-columns:1.2fr .8fr;gap:24px;align-items:center;padding:28px 0 20px}
+    .card{background:linear-gradient(180deg,rgba(48,33,24,.96),rgba(26,18,14,.96));border:1px solid rgba(240,195,106,.22);border-radius:18px;box-shadow:0 20px 70px rgba(0,0,0,.35)}
+    .heroMain{padding:34px}
+    .eyebrow{color:#ffdca0;text-transform:uppercase;letter-spacing:.16em;font-size:12px;margin-bottom:10px}
+    h1{margin:0;font-size:58px;line-height:1; color:var(--gold);text-shadow:0 6px 30px rgba(0,0,0,.45)}
+    .lead{font-size:20px;line-height:1.7;color:#ecdcc3;max-width:720px;margin:18px 0 0}
+    .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
+    .btn{display:inline-block;padding:14px 20px;border-radius:12px;border:1px solid rgba(240,195,106,.35);background:linear-gradient(180deg,#5a3a24,#3a2518);color:var(--text);text-decoration:none;font-weight:700}
+    .btn:hover{filter:brightness(1.12)}
+    .btn.primary{background:linear-gradient(180deg,#9a5f28,#5a3518);color:#fff7df;box-shadow:0 8px 24px rgba(240,150,60,.18)}
+    .meta{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px;color:#d8c7a8;font-size:14px}
+    .meta span{padding:6px 0}
+    .art{min-height:420px;padding:0;overflow:hidden;position:relative}
+    .art .scene{position:absolute;inset:0;background:linear-gradient(180deg,#6a93c8 0%,#9bc0e8 35%,#5e7e5a 36%,#314d2f 100%)}
+    .sun{position:absolute;width:120px;height:120px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff6c9,#ffcc6a 60%,rgba(255,140,60,0));left:10%;top:8%;box-shadow:0 0 60px rgba(255,200,90,.6)}
+    .mount{position:absolute;bottom:28%;width:60%;height:55%;background:linear-gradient(180deg,#8ea0b6,#5f7087);clip-path:polygon(50% 0,100% 100%,0 100%)}
+    .mount.m1{left:-5%}.mount.m2{left:28%;bottom:24%;width:55%;height:48%;background:linear-gradient(180deg,#7f93aa,#556579)}.mount.m3{right:-10%;left:auto;width:58%}
+    .ground{position:absolute;left:0;right:0;bottom:0;height:36%;background:linear-gradient(180deg,#567a4a,#2d4a2d)}
+    .path{position:absolute;bottom:-2%;left:38%;width:24%;height:40%;background:linear-gradient(180deg,#b79a74,#7d5f44);clip-path:polygon(35% 0,65% 0,100% 100%,0 100%);opacity:.9}
+    .tower{position:absolute;right:12%;bottom:26%;width:90px;height:220px;background:linear-gradient(180deg,#6a6f7a,#3f434b);clip-path:polygon(20% 0,80% 0,100% 15%,100% 100%,0 100%,0 15%)}
+    .tower:before{content:"";position:absolute;left:28%;top:30%;width:18px;height:28px;background:#ffd27a;box-shadow:28px 40px 0 #ffd27a,0 70px 0 #ffd27a}
+    .heroFig{position:absolute;left:18%;bottom:10%;font-size:70px;filter:drop-shadow(0 10px 14px rgba(0,0,0,.5))}
+    .mob{position:absolute;right:28%;bottom:13%;font-size:42px;filter:drop-shadow(0 8px 10px rgba(0,0,0,.5))}
+    .bird{position:absolute;font-size:26px;opacity:.9}.bird.b1{top:18%;right:18%}.bird.b2{top:26%;right:30%;font-size:20px}
+    .glow{position:absolute;left:48%;bottom:28%;width:16px;height:16px;border-radius:50%;background:#9ff0ff;box-shadow:0 0 24px 10px rgba(120,220,255,.7)}
+    .banner{position:absolute;left:18px;bottom:18px;right:18px;padding:14px 16px;background:rgba(20,14,10,.62);border:1px solid rgba(255,220,150,.18);border-radius:12px;font-size:14px;color:#f0dfbf}
+    section{padding:18px 0}
+    .sectionTitle{font-size:34px;color:#ffe6ad;margin:0 0 8px}
+    .sectionLead{color:var(--muted);margin:0 0 18px;line-height:1.7}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+    .feat{padding:20px}
+    .feat h3{margin:0 0 8px;color:#ffe0a8;font-size:22px}
+    .feat p{margin:0;color:var(--muted);line-height:1.65}
+    .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    .box{padding:22px}
+    .box h3{margin:0 0 10px;color:#ffe0a8;font-size:24px}
+    ul{margin:0;padding-left:20px;color:var(--muted);line-height:1.8}
+    .ctaBand{padding:24px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin:10px 0 30px}
+    .footer{padding:26px 0 40px;color:#bda98a;font-size:14px}
+    @media (max-width:900px){.hero{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.cols{grid-template-columns:1fr}h1{font-size:44px}.art{min-height:320px}}
+  </style>
 </head>
 <body>
-
-<canvas id="view"></canvas>
-
-<div id="ui">
-  <div id="vignette"></div>
-  <div id="hurtFlash"></div>
-  <div id="floaters"></div>
-  <div id="crosshair" class="hidden"></div>
-
-  <div id="hud" class="hidden">
-    <div id="heroPanel" class="glass">
-      <div class="heroTop">
-        <div class="avatar">⚔</div>
-        <div style="flex:1">
-          <div class="heroName" id="heroName">Странник</div>
-          <div class="heroMeta">Уровень <b id="heroLevel">1</b> · <span id="heroClass">Рыцарь-чародей</span></div>
-        </div>
-      </div>
-      <div class="bar"><div class="fill hp" id="hpFill" style="width:100%"></div><div class="label" id="hpText">100 / 100</div></div>
-      <div class="bar"><div class="fill mp" id="mpFill" style="width:100%"></div><div class="label" id="mpText">60 / 60</div></div>
-      <div class="bar"><div class="fill sp" id="spFill" style="width:100%"></div><div class="label" id="spText">100 / 100</div></div>
-      <div class="barRow"><span>Опыт</span><span id="xpText">0 / 60</span></div>
-      <div class="bar" style="height:6px"><div class="fill xp" id="xpFill" style="width:0%"></div></div>
-    </div>
-
-    <div id="questPanel" class="glass">
-      <div class="panelTitle">Задание</div>
-      <div id="questName">Очистить поляну</div>
-      <div id="questDesc">Уничтожьте стражей руин, чтобы привлечь внимание Древнего Стража.</div>
-      <div class="questProgress"><div id="questFill"></div></div>
-      <div id="questCount">0 / 8</div>
-      <div id="sideQuestLine" style="font-size:11px;color:var(--muted);margin-top:7px;line-height:1.5"></div>
-      <div class="wallet"><span>Золото <b id="goldText">0</b></span><span>Зелья <b id="potionText">3</b></span></div>
-    </div>
-
-    <div id="bossPanel" class="glass hidden">
-      <div id="bossName">Древний страж</div>
-      <div class="bar"><div class="fill boss" id="bossFill" style="width:100%"></div><div class="label" id="bossText">620 / 620</div></div>
-      <div id="bossSub">Арена хранителя · 2 фазы</div>
-    </div>
-
-    <div id="statsMini" class="glass">
-      <div>Сила <b id="sStr">10</b> · Ловкость <b id="sAgi">8</b></div>
-      <div>Магия <b id="sInt">10</b> · Очки <b id="sPts">0</b></div>
-      <div id="onlineLine" class="hidden">🌐 Онлайн: <b id="onlineCount">0</b></div>
-      <div id="pvpLine">⚔ PvP: <b id="pvpState">ВЫКЛ</b> <span style="opacity:.7">(P)</span></div>
-      <div id="voiceLine">🎙 Голос: <b id="voiceState">ВЫКЛ</b> <span style="opacity:.7">(V)</span></div>
-    </div>
-
-    <div id="hotbar" class="glass">
-      <div class="slot" data-slot="attack"><span class="key">ЛКМ</span><span class="icon">⚔</span><span class="nm">Удар</span><div class="cd"></div></div>
-      <div class="slot" data-slot="spell"><span class="key">ПКМ</span><span class="icon">✦</span><span class="nm">Чары</span><div class="cd"></div></div>
-      <div class="slot" data-slot="dodge"><span class="key">SPACE</span><span class="icon">➤</span><span class="nm">Рывок</span><div class="cd"></div></div>
-      <div class="slot" data-slot="nova"><span class="key">R</span><span class="icon">🔥</span><span class="nm">Нова</span><div class="cd"></div></div>
-      <div class="slot" data-slot="dash"><span class="key">F</span><span class="icon">🜁</span><span class="nm">Тень</span><div class="cd"></div></div>
-      <div class="slot" data-slot="slam"><span class="key">3</span><span class="icon">💥</span><span class="nm">Волна</span><div class="cd"></div></div>
-      <div class="slot" data-slot="potion"><span class="key">Q</span><span class="icon">🧪</span><span class="nm">Лечение</span><div class="cd"></div><span class="cnt" id="slotPotions">3</span></div>
-    </div>
-
-    <div id="minimapWrap" class="glass">
-      <div class="mmTitle" id="mmTitle">Карта</div>
-      <canvas id="minimap" width="320" height="320"></canvas>
-      <div id="coords">0, 0</div>
-      <div id="mmLegend" style="position:absolute;left:10px;bottom:10px;font-size:9px;color:#c9d8e6;line-height:1.5;text-shadow:0 1px 4px #000">
-        <span style="color:#ffd76c">●</span> ты <span style="color:#ff7a6a">●</span> враг <span style="color:#e7c37a">●</span> сундук
+  <div class="wrap">
+    <div class="nav">
+      <div class="brand">Эмберфолл</div>
+      <div class="navlinks">
+        <a href="#features">Особенности</a>
+        <a href="#about">Об игре</a>
+        <a href="download.html">Скачать</a>
+        <a href="play.html" class="btn primary" style="padding:10px 14px">Играть</a>
       </div>
     </div>
 
-    <div id="chatBox" class="glass hidden">
-      <div class="chatHead">Чат мира <span id="chatOnline">0 онлайн</span><button id="chatClose" title="Закрыть">×</button></div>
-      <div id="chatLog"></div>
-      <div class="chatInputRow">
-        <input id="chatInput" maxlength="200" placeholder="Сообщение… (Enter — отправить)">
-        <button class="btn small cyan" id="chatSend">→</button>
-      </div>
-    </div>
-
-    <div id="hintBar" class="glass">
-      <b>WASD</b> движение · <b>Мышь</b> обзор · <b>I</b> инвентарь · <b>C</b> характер · <b>Tab</b> журнал<br>
-      <b>E</b> взаимодействие · <b>T</b> чат · <b>Esc</b> пауза · <b>Колесо</b> zoom
-    </div>
-
-    <div id="interact" class="glass hidden">Нажмите <b>E</b>, чтобы взаимодействовать</div>
-    <div id="toasts"></div>
-  </div>
-
-  <!-- Загрузка -->
-  <div id="loading">
-    <div class="sigil"></div>
-    <h2>Эмберфолл</h2>
-    <p id="loadingText">Загружается мир…</p>
-  </div>
-
-  <!-- Стартовый экран -->
-  <div id="startScreen" class="screen hidden">
-    <div class="card">
-      <div class="heroArt">
-        <div class="sun"></div>
-        <div class="cloud c1"></div>
-        <div class="cloud c2"></div>
-        <div class="mountain m1"></div>
-        <div class="mountain m2"></div>
-        <div class="mountain m3"></div>
-        <div class="ground"></div>
-        <div class="path"></div>
-        <div class="tree t1"></div>
-        <div class="tree t2"></div>
-        <div class="crystal"></div>
-        <div class="crystal c2c"></div>
-        <div class="fox">🦊</div>
-        <div class="hero">🧙‍♂️</div>
-        <div class="badge">⚔ Открытый мир · 🐉 Боссы на аренах · 🏘 Жители и торговля</div>
-      </div>
-      <div class="menuPane">
+    <div class="hero">
+      <div class="card heroMain">
+        <div class="eyebrow">Браузерная 3D-RPG</div>
         <h1>Эмберфолл</h1>
-        <div class="sub">Сказочное приключение</div>
-        <p class="desc">Яркий мир с живыми биомами, деревней жителей, длинной цепочкой заданий и достижений. Побеждай хранителей по одному, открывай арены, торгуй с жителями и собирай редкие награды.</p>
-
-        <div class="modeRow">
-          <button class="btn small" id="modeSolo">🎮 Одночка</button>
-          <button class="btn small" id="modeOnline">🌐 Онлайн</button>
+        <p class="lead">Фэнтезийное приключение в открытом мире: сюжетные квесты, боссы, подземелья, классы, кланы, торговцы и онлайн-мир. Запускается прямо в браузере — без установки.</p>
+        <div class="cta">
+          <a class="btn primary" href="play.html">▶ Играть в браузере</a>
+          <a class="btn" href="download.html">⬇ Скачать игру</a>
+          <a class="btn" href="https://emberfall-rq16.onrender.com/play.html" target="_blank" rel="noopener">Онлайн-сайт</a>
         </div>
-        <div id="modeBadge" class="modeBadge hidden">Режим: Одночка</div>
-
-        <div style="margin:10px 0 6px">
-          <div style="font-size:12px;color:#b8d7ff;margin-bottom:8px;letter-spacing:.08em;text-transform:uppercase">Класс героя</div>
-          <div id="classRow" style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn small selected" data-class="warrior">⚔ Воин</button>
-            <button class="btn small" data-class="mage">✦ Маг</button>
-            <button class="btn small" data-class="wanderer">🧭 Странник</button>
-            <button class="btn small" data-class="rogue">🗡 Разбойник</button>
-          </div>
-          <div id="classDesc" style="margin-top:8px;font-size:12px;color:#a9c3d8;line-height:1.6">Воин: больше здоровья и защиты, силён в ближнем бою.</div>
+        <div class="meta">
+          <span>⚔ RPG-бои и боссы</span>
+          <span>🗺 Открытый мир</span>
+          <span>🌐 Онлайн / одиночка</span>
+          <span>💾 Бесплатно</span>
         </div>
-
-        <div id="accountBox" class="accountBox">
-          <div id="accountLoggedOut">
-            <div class="authTabs">
-              <button class="btn small selected" id="authTabLogin">Вход</button>
-              <button class="btn small" id="authTabRegister">Регистрация</button>
-            </div>
-            <form class="authForm" id="authForm" autocomplete="on">
-              <input id="authUser" name="username" placeholder="Логин" maxlength="18" autocomplete="username" required>
-              <input id="authPass" name="password" type="password" placeholder="Пароль" maxlength="128" autocomplete="current-password" required>
-              <input id="authName" class="hidden" name="displayName" placeholder="Имя героя (необязательно)" maxlength="24" autocomplete="nickname">
-              <button class="btn primary small" id="authSubmit" type="submit">Войти</button>
-            </form>
-            <div id="authError" class="authError"></div>
-            <div class="authHint">Аккаунт нужен для онлайна, чата и облачных сохранений. В одиночку можно играть без входа.</div>
-          </div>
-          <div id="accountLoggedIn" class="hidden">
-            <div class="accountRow">
-              <span class="accountAvatar">🛡</span>
-              <div>
-                <b id="accountName">—</b>
-                <small id="accountMeta">Уровень 1 · 0 золота</small>
-              </div>
-              <span class="onlinePill">🌐 <b id="accountOnline">0</b></span>
-            </div>
-            <div class="accountActions">
-              <button class="btn small cyan" id="btnCloudLoad">☁ Загрузить облако</button>
-              <button class="btn small" id="btnLogout">Выйти</button>
-            </div>
-            <div id="cloudHint" class="authHint" style="margin-top:8px">Сохранения синхронизируются автоматически.</div>
-          </div>
-        </div>
-
-        <div style="margin:10px 0 6px">
-          <button class="btn primary" id="btnStart">Начать приключение</button>
-          <button class="btn hidden" id="btnContinue">Продолжить</button>
-          <a class="btn" id="btnDownload" href="download.html" style="display:inline-block;text-decoration:none;text-align:center">⬇ Скачать игру</a>
-        </div>
-        <div style="margin-top:8px;font-size:11px;color:#5b7283">Клик по миру — обзор камеры. Esc — пауза. E — разговор/взаимодействие.</div>
-        <div class="rule"></div>
-        <div class="keys">
-          <div><kbd>W A S D</kbd> Ходьба</div>
-          <div><kbd>Мышь</kbd> Обзор</div>
-          <div><kbd>ЛКМ / ПКМ</kbd> Атака / магия</div>
-          <div><kbd>R / F / 3</kbd> Способности</div>
-          <div><kbd>E</kbd> Разговор / действие</div>
-          <div><kbd>Space</kbd> Рывок</div>
-          <div><kbd>Q</kbd> Зелье</div>
-          <div><kbd>P</kbd> PvP в онлайне</div>
-          <div><kbd>V</kbd> Голосовой чат</div>
-          <div><kbd>T</kbd> Чат / команды</div>
+      </div>
+      <div class="card art">
+        <div class="scene">
+          <div class="sun"></div>
+          <div class="mount m1"></div>
+          <div class="mount m2"></div>
+          <div class="mount m3"></div>
+          <div class="ground"></div>
+          <div class="path"></div>
+          <div class="tower"></div>
+          <div class="glow"></div>
+          <div class="bird b1">🕊</div>
+          <div class="bird b2">🕊</div>
+          <div class="heroFig">🧝</div>
+          <div class="mob">👹</div>
+          <div class="banner">Сразись с Тенью чащи, Пепельным големом, Древним стражем и Матью-птицей. Собери клан, найди сундуки и пройди цепочку заданий.</div>
         </div>
       </div>
     </div>
-  </div>
 
-  <!-- Пауза -->
-  <div id="pauseScreen" class="screen hidden">
-    <div class="card">
-      <h1 style="font-size:38px">Пауза</h1>
-      <div class="sub">Мир подождёт</div>
-      <button class="btn primary" id="btnResume">Продолжить</button>
-      <button class="btn" id="btnSave">Сохраниться</button>
-      <button class="btn cyan hidden" id="btnCloudSave">☁ Сохранить в облако</button>
-      <button class="btn cyan" id="btnQuality">Качество: Высокое</button>
-      <button class="btn" id="btnMenu">В меню</button>
-      <div id="cloudStatus" style="margin-top:10px;font-size:11px;color:var(--muted);min-height:16px"></div>
-    </div>
-  </div>
-
-  <!-- Смерть -->
-  <div id="deathScreen" class="screen hidden">
-    <div class="card">
-      <h1 style="font-size:42px;background:linear-gradient(180deg,#fff,#ff7b87 60%,#7d1f2b);-webkit-background-clip:text;background-clip:text">Падение</h1>
-      <div class="sub" style="color:var(--red)">Свет угас…</div>
-      <p class="desc">Стражи руин одержали верх. Но смерть — не конец для того, кто ещё не отомстил.</p>
-      <div class="resultStats">
-        <div><b id="dLevel">1</b><span>Уровень</span></div>
-        <div><b id="dKills">0</b><span>Убито</span></div>
-        <div><b id="dGold">0</b><span>Золото</span></div>
+    <section id="features">
+      <h2 class="sectionTitle">Особенности</h2>
+      <p class="sectionLead">Игра сделана так, чтобы в неё можно было быстро зайти, но было что проходить и развивать.</p>
+      <div class="grid">
+        <div class="card feat"><h3>Сюжет и квесты</h3><p>Длинная цепочка заданий, побочные поручения и достижения — не просто "убей 8 мобов".</p></div>
+        <div class="card feat"><h3>Боссы и подземелья</h3><p>Главные боссы с фазами и способностями, мини-боссы в подземельях, редкие награды.</p></div>
+        <div class="card feat"><h3>Классы героя</h3><p>Воин, Маг, Странник, Разбойник — разные стартовые параметры и стиль игры.</p></div>
+        <div class="card feat"><h3>Мир и NPC</h3><p>Деревня, жители, торговец, таверны, диалоги, общий рынок и разбросанные сундуки.</p></div>
+        <div class="card feat"><h3>Онлайн</h3><p>Аккаунты, облачное сохранение, чат, кланы, PvP и голосовой чат (по желанию).</p></div>
+        <div class="card feat"><h3>Бесплатно</h3><p>Игра работает в браузере. Можно играть онлайн или скачать ZIP и открыть локально.</p></div>
       </div>
-      <button class="btn primary" id="btnRespawn">Воскреснуть у костра</button>
-      <button class="btn" id="btnDeathMenu">В меню</button>
-    </div>
-  </div>
+    </section>
 
-  <!-- Победа -->
-  <div id="winScreen" class="screen hidden">
-    <div class="card">
-      <h1 style="font-size:42px">Победа</h1>
-      <div class="sub">Все хранители повержены</div>
-      <p class="desc">Тишина вернулась в руины. Кристаллы больше не светятся тревожным светом — теперь они отражают твой триумф. Ты можешь продолжить исследовать поляну или начать новый поход.</p>
-      <div class="resultStats">
-        <div><b id="wLevel">1</b><span>Уровень</span></div>
-        <div><b id="wKills">0</b><span>Убито</span></div>
-        <div><b id="wTime">0:00</b><span>Время</span></div>
+    <section id="about">
+      <div class="cols">
+        <div class="card box">
+          <h3>Как играть</h3>
+          <ul>
+            <li><b>WASD</b> — движение</li>
+            <li><b>Мышь</b> — камера / прицел</li>
+            <li><b>ЛКМ / J</b> — атака</li>
+            <li><b>ПКМ / K</b> — магия</li>
+            <li><b>E</b> — взаимодействие, <b>Q</b> — зелье</li>
+            <li><b>R / F / 3</b> — способности, <b>P</b> — PvP</li>
+          </ul>
+        </div>
+        <div class="card box">
+          <h3>Что внутри</h3>
+          <ul>
+            <li>Открытый мир с биомами</li>
+            <li>Сундуки, лут, улучшения и общий рынок</li>
+            <li>Подземелья с авто-входом/выходом</li>
+            <li>Кланы и команды чата</li>
+            <li>Сохранение прогресса и облако</li>
+            <li>Работает на ПК в современном браузере</li>
+          </ul>
+        </div>
       </div>
-      <button class="btn primary" id="btnFreeRoam">Продолжить странствие</button>
-      <button class="btn" id="btnNewGame">Новая игра</button>
+    </section>
+
+    <div class="card ctaBand">
+      <div>
+        <h2 class="sectionTitle" style="margin:0">Готов войти в Эмберфолл?</h2>
+        <p class="sectionLead" style="margin:6px 0 0">Запусти игру в браузере или скачай версию для запуска на ПК.</p>
+      </div>
+      <div class="cta" style="margin:0">
+        <a class="btn primary" href="play.html">▶ Играть</a>
+        <a class="btn" href="download.html">⬇ Скачать</a>
+      </div>
+    </div>
+
+    <div class="footer">
+      Эмберфолл · браузерная RPG. <a href="play.html">Играть</a> · <a href="download.html">Скачать</a> · <a href="https://github.com/monolit23123/emberfall" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div>
-
-  <!-- Панель характера -->
-  <div id="charPanel" class="panel glass hidden">
-    <button class="close" data-close="charPanel">×</button>
-    <h3>Характер</h3>
-    <div class="statGrid" style="margin-bottom:18px">
-      <div class="statCell"><span>Уровень</span><b id="cLevel">1</b></div>
-      <div class="statCell"><span>Очки навыков</span><b id="cPoints" style="color:var(--gold)">0</b></div>
-      <div class="statCell"><span>Здоровье</span><b id="cHp">100</b></div>
-      <div class="statCell"><span>Мана</span><b id="cMp">60</b></div>
-      <div class="statCell"><span>Урон удара</span><b id="cDmg">15</b></div>
-      <div class="statCell"><span>Урон чар</span><b id="cSpell">24</b></div>
-    </div>
-    <div class="panelTitle">Навыки · доступно <span id="cPoints2" style="color:var(--gold)">0</span></div>
-    <div class="skillRow"><div class="ico">⚔</div><div class="info"><b>Сила</b><small>+3 к урону удара и +12 к здоровью</small></div><span class="val" id="cStr">10</span><button class="btn small" data-skill="str">+</button></div>
-    <div class="skillRow"><div class="ico">🌀</div><div class="info"><b>Ловкость</b><small>+4% к шансу крита и скорость рывка</small></div><span class="val" id="cAgi">8</span><button class="btn small" data-skill="agi">+</button></div>
-    <div class="skillRow"><div class="ico">✦</div><div class="info"><b>Магия</b><small>+3 к урону чар и +8 к мане</small></div><span class="val" id="cInt">10</span><button class="btn small" data-skill="int">+</button></div>
-    <div style="margin-top:18px;font-size:11px;color:var(--muted)">Навыки можно улучшать только за очки, полученные при повышении уровня.</div>
-  </div>
-
-  <!-- Панель инвентаря -->
-  <div id="invPanel" class="panel glass hidden">
-    <button class="close" data-close="invPanel">×</button>
-    <h3>Инвентарь</h3>
-    <div class="invItem"><div class="ico">🧪</div><div class="txt"><b>Зелье исцеления</b><small>Восстанавливает 45% здоровья · Q</small></div><span class="val" id="iPotions" style="color:var(--cyan)">3</span><button class="btn small" id="btnUsePotion">Использовать</button></div>
-    <div class="invItem"><div class="ico">⚔</div><div class="txt"><b id="iWeaponName">Клинок странника</b><small>Оружие · урон <span id="iWeapon">15</span></small></div><span style="color:var(--gold);font-size:11px">Экипировано</span></div>
-    <div class="invItem"><div class="ico">🛡</div><div class="txt"><b id="iArmorName">Плащ стражника</b><small>Броня · защита <span id="iArmorDef">2</span></small></div><span style="color:var(--gold);font-size:11px">Экипировано</span></div>
-    <button class="btn" id="btnOpenShop" style="width:100%;margin-top:6px">🛒 Магазин деревянной лавки (торговец в деревне)</button>
-    <button class="btn cyan" id="btnOpenSpend" style="width:100%;margin-top:2px">💰 Траты: зелья, улучшения, порталы</button>
-    <button class="btn" id="btnOpenVip" style="width:100%;margin-top:2px;color:#d9b3ff;border-color:rgba(183,124,255,.45)">♛ VIP-магазин: крылья, корона, спутник</button>
-    <div class="invItem"><div class="ico">💰</div><div class="txt"><b>Золото</b><small>Добыча с поверженных врагов</small></div><span class="val" id="iGold" style="color:var(--gold)">0</span></div>
-    <div class="panelTitle" style="margin-top:18px">Статистика похода</div>
-    <div class="statGrid">
-      <div class="statCell"><span>Убито врагов</span><b id="iKills">0</b></div>
-      <div class="statCell"><span>Критических ударов</span><b id="iCrits">0</b></div>
-      <div class="statCell"><span>Заклинаний</span><b id="iSpells">0</b></div>
-      <div class="statCell"><span>Смертей</span><b id="iDeaths">0</b></div>
-    </div>
-  </div>
-
-  <!-- Диалог с жителем -->
-  <div id="talkPanel" class="panel glass hidden">
-    <button class="close" data-close="talkPanel">×</button>
-    <h3 id="talkName">Житель</h3>
-    <div id="talkRole" style="font-size:12px;color:var(--cyan);margin:-8px 0 12px"></div>
-    <div id="talkText" style="font-size:14px;line-height:1.75;color:#dbe7f2;margin-bottom:16px"></div>
-    <div id="talkChoices" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-    <div id="talkHint" style="margin-top:14px;font-size:11px;color:var(--muted)"></div>
-  </div>
-
-  <!-- Магазин -->
-  <div id="shopPanel" class="panel glass hidden">
-    <button class="close" data-close="shopPanel">×</button>
-    <h3>Лавка странствующего торговца</h3>
-    <div class="shopTabs">
-      <button class="btn small selected" data-shoptab="gear">⚔ Снаряжение</button>
-      <button class="btn small" data-shoptab="market">🛒 Общий рынок</button>
-      <button class="btn small" data-shoptab="spend">💰 Траты</button>
-      <button class="btn small vip" data-shoptab="vip">♛ VIP</button>
-    </div>
-    <div class="shopHead"><span id="shopHeadText">Оружие и броня · экипируется сразу после покупки</span><span>Золото: <b id="shopGold">0</b></span></div>
-    <div class="shopGrid" id="shopGrid"></div>
-    <div class="shopGrid hidden" id="shopMarket"></div>
-    <div class="shopGrid hidden" id="shopSpend"></div>
-    <div class="shopGrid hidden" id="shopVip"></div>
-    <div id="shopHint" style="margin-top:14px;font-size:11px;color:var(--muted)">Меч — ближний бой, посох — заряд без маны, лук — стрельба на расстоянии. Общий рынок обновляется со временем.</div>
-  </div>
-
-  <!-- Журнал -->
-  <div id="journalPanel" class="panel glass hidden">
-    <button class="close" data-close="journalPanel">×</button>
-    <h3>Журнал</h3>
-    <div class="panelTitle">Основная история</div>
-    <div id="mainQuestList"></div>
-    <div class="panelTitle" style="margin-top:18px">Задания</div>
-    <div id="sideQuestList"></div>
-    <div class="panelTitle" style="margin-top:18px">Достижения</div>
-    <div id="achList"></div>
-    <div class="panelTitle" style="margin-top:18px">Подсказки</div>
-    <div style="font-size:12px;color:var(--muted);line-height:1.8">
-      • У боссов есть арены и 2 фазы — следите за кругом и готовьтесь к ярости.<br>
-      • В деревне можно поговорить с жителями (E) и поторговаться.<br>
-      • Сундуки с золотым свечением могут содержать VIP-награды.<br>
-      • После победы можно продолжить путешествие — мобы и задания остаются.
-    </div>
-  </div>
-</div>
-
-<!-- Движок Three.js, постобработка и игра — в одном автономном файле. -->
-<script src="js/bundle.js"></script>
-<script>
-  window.addEventListener('error', function (e) {
-    if (!document.getElementById('loading').classList.contains('hidden')) {
-      document.getElementById('loadingText').innerHTML =
-        'Ошибка запуска: <code>' + String(e.message || 'неизвестная ошибка') + '</code>';
-    }
-  });
-</script>
 </body>
 </html>
