@@ -923,10 +923,16 @@ function serveStatic(req, res, url) {
     const compressible = /^(text\/|application\/(javascript|json|xml)|image\/svg\+xml)/.test(type);
     const accept = String(req.headers['accept-encoding'] || '');
     const canGzip = compressible && accept.includes('gzip') && stat.size > 1024;
-    const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=600, stale-while-revalidate=3600';
+    // ETag + no-cache: браузер быстро перепроверяет файл (304) и всегда получает свежую версию после деплоя.
+    const etag = '"' + stat.mtimeMs.toString(36) + '-' + stat.size.toString(36) + '"';
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { 'ETag': etag, 'Cache-Control': 'no-cache' });
+      return res.end();
+    }
     const headers = {
       'Content-Type': type,
-      'Cache-Control': cacheControl,
+      'Cache-Control': 'no-cache',
+      'ETag': etag,
       'X-Content-Type-Options': 'nosniff',
       'Vary': 'Accept-Encoding'
     };
