@@ -8,6 +8,7 @@
     "build": "esbuild js/entry.js --bundle --outfile=js/bundle.js --format=iife --target=es2020 --minify",
     "postbuild": "node scripts/sync.js",
     "build:itchio": "node scripts/build-itchio.js",
+    "make:icon": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-icon.ps1 build/icon.png",
     "watch": "esbuild js/entry.js --bundle --outfile=js/bundle.js --format=iife --target=es2020 --watch",
     "start": "node server.js",
     "dev": "node server.js",
@@ -19,6 +20,7 @@
     "appId": "com.emberfall.game",
     "productName": "Emberfall",
     "copyright": "Emberfall",
+    "icon": "build/icon.png",
     "directories": {
       "output": "dist"
     },

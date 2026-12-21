@@ -23,3 +23,4 @@ function copy(src, dest) {
 copy('index.html', 'index.html');
 copy('play.html', 'play.html');
 copy('js/bundle.js', 'js/bundle.js');
+copy('build/icon.png', 'icon.png');
