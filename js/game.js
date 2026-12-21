@@ -1749,16 +1749,103 @@
       }
 
       // Основная история — длинная цепочка заданий.
-      var MAIN_QUESTS = [
-        { id: 'talk_elder',   name: 'Старейшина Эмберхолма',  desc: 'Поговорите со старейшиной в деревне Эмберхолм.',                 goal: 1,  type: 'talk' },
-        { id: 'clear_camp',   name: 'Угроза у дороги',        desc: 'Уничтожьте 10 врагов вокруг деревни и руин.',                    goal: 10, type: 'kills' },
-        { id: 'find_chests',  name: 'Снаряжение героя',       desc: 'Откройте 3 сундука и подготовьтесь к походу.',                   goal: 3,  type: 'chests' },
-        { id: 'dungeon',      name: 'Катакомбы забытого стража', desc: 'Зачистите катакомбы на западе и заберите награду.',            goal: 1,  type: 'dungeon' },
-        { id: 'shade',        name: 'Арена Тени чащи',        desc: 'Победите Тень чащи на её арене (запад руин).',                   goal: 1,  type: 'boss0' },
-        { id: 'ember',        name: 'Арена Пепельного голема',desc: 'Победите Пепельного голема (восток руин).',                     goal: 1,  type: 'boss1' },
-        { id: 'warden',       name: 'Арена Древнего стража',  desc: 'Победите Древнего стража на алтаре.',                           goal: 1,  type: 'boss2' },
-        { id: 'seal',         name: 'Печать Эмберфолла',      desc: 'Вернитесь к старейшине и завершите историю.',                    goal: 1,  type: 'return' }
+      var MAIN_QUESTS_BASE = [
+        { id: 'talk_elder',   name: 'Разговор со Старейшиной',  desc: 'Поговорите со старейшиной в деревне Эмберфолл.', goal: 1,  type: 'talk' },
+        { id: 'clear_camp',   name: 'Зачистка окраины',        desc: 'Победите 10 врагов около деревни и дорог.',       goal: 10, type: 'kills' },
+        { id: 'find_chests',  name: 'Поиски припасов',         desc: 'Откройте 3 сундука в окрестностях.',              goal: 3,  type: 'chests' },
+        { id: 'dungeon',      name: 'Первое подземелье',       desc: 'Зачистите подземелье и заберите награду.',         goal: 1,  type: 'dungeon' },
+        { id: 'shade',        name: 'Тень руин',               desc: 'Победите босса Тень руин.',                       goal: 1,  type: 'boss0' },
+        { id: 'ember',        name: 'Эмберный голем',          desc: 'Победите Эмберного голема.',                      goal: 1,  type: 'boss1' },
+        { id: 'warden',       name: 'Страж цитадели',          desc: 'Победите Стража цитадели.',                       goal: 1,  type: 'boss2' },
+        { id: 'seal',         name: 'Печать Эмберфолла',       desc: 'Вернитесь к старейшине и завершите историю.',     goal: 1,  type: 'return' }
       ];
+
+      function buildStoryQuests(){
+        var q = [];
+        var n = 1;
+        function add(id,name,desc,goal,type){ q.push({id:id+'_'+n,name:'Глава '+n+': '+name,desc:desc,goal:goal,type:type}); n++; }
+        add('talk','Прибытие в Эмберфолл','Поговорите со старейшиной и узнайте о беде.',1,'talk');
+        add('kills','Первые враги','Победите 5 врагов у деревни.',5,'kills');
+        add('chests','Сундуки у дороги','Откройте 1 сундук.',1,'chests');
+        add('kills','Охрана тропы','Победите 10 врагов.',10,'kills');
+        add('talk','Слухи от жителей','Поговорите с жителем деревни.',1,'talk');
+        add('chests','Запасы для похода','Откройте 2 сундука.',2,'chests');
+        add('kills','Зачистка поляны','Победите 15 врагов.',15,'kills');
+        add('dungeon','Первый спуск','Зачистите подземелье.',1,'dungeon');
+        add('talk','Доклад старейшине','Вернитесь и поговорите со старейшиной.',1,'talk');
+        add('kills','Тропа к руинам','Победите 20 врагов.',20,'kills');
+        add('boss0','Тень руин','Победите босса Тень руин.',1,'boss0');
+        add('talk','После Тени','Поговорите с жителем после победы над Тенью.',1,'talk');
+        add('chests','Трофеи руин','Откройте 3 сундука.',3,'chests');
+        add('kills','Волны нежити','Победите 25 врагов.',25,'kills');
+        add('dungeon','Глубокий спуск','Зачистите ещё одно подземелье.',1,'dungeon');
+        add('talk','Совет торговца','Поговорите с торговцем.',1,'talk');
+        add('kills','Дорога к кузнице','Победите 30 врагов.',30,'kills');
+        add('chests','Спрятанные припасы','Откройте 4 сундука.',4,'chests');
+        add('boss1','Эмберный голем','Победите Эмберного голема.',1,'boss1');
+        add('talk','Весть о големе','Поговорите со старейшиной о големе.',1,'talk');
+        add('kills','Ответный удар','Победите 35 врагов.',35,'kills');
+        add('dungeon','Третье подземелье','Зачистите подземелье.',1,'dungeon');
+        add('chests','Сокровища подземелий','Откройте 5 сундуков.',5,'chests');
+        add('talk','Собрать отряд','Поговорите с жителем деревни.',1,'talk');
+        add('kills','Осада монстров','Победите 40 врагов.',40,'kills');
+        add('boss2','Страж цитадели','Победите Стража цитадели.',1,'boss2');
+        add('talk','Падение стража','Поговорите со старейшиной.',1,'talk');
+        add('return','Печать Эмберфолла','Вернитесь к старейшине и закрепите победу.',1,'return');
+        add('kills','Новая угроза','Победите 45 врагов после печати.',45,'kills');
+        add('chests','Сбор реликвий','Откройте 6 сундуков.',6,'chests');
+        add('dungeon','Четвёртое подземелье','Зачистите подземелье.',1,'dungeon');
+        add('talk','Слухи о птице-матери','Поговорите с жителем о Мать-птице.',1,'talk');
+        add('kills','Небесные твари','Победите 50 врагов.',50,'kills');
+        add('boss0','Возвращение Тени','Снова победите Тень руин.',1,'boss0');
+        add('chests','Тайники руин','Откройте 7 сундуков.',7,'chests');
+        add('talk','Подготовка к буре','Поговорите со старейшиной.',1,'talk');
+        add('kills','Чистка дорог','Победите 55 врагов.',55,'kills');
+        add('dungeon','Пятое подземелье','Зачистите последнее подземелье.',1,'dungeon');
+        add('boss1','Гнев голема','Снова победите Эмберного голема.',1,'boss1');
+        add('talk','Перед финалом','Поговорите с торговцем перед финалом.',1,'talk');
+        add('kills','Армия тьмы','Победите 60 врагов.',60,'kills');
+        add('chests','Последние тайники','Откройте 8 сундуков.',8,'chests');
+        add('boss2','Последний страж','Снова победите Стража цитадели.',1,'boss2');
+        add('talk','Слова старейшины','Поговорите со старейшиной.',1,'talk');
+        add('kills','Финальная зачистка','Победите 70 врагов.',70,'kills');
+        add('dungeon','Испытание глубин','Зачистите подземелье ещё раз.',1,'dungeon');
+        add('chests','Сокровища героя','Откройте 9 сундуков.',9,'chests');
+        add('boss0','Тень, последняя битва','Победите Тень руин в финальном испытании.',1,'boss0');
+        add('boss1','Голем, последняя битва','Победите Эмберного голема в финальном испытании.',1,'boss1');
+        add('boss2','Страж, последняя битва','Победите Стража цитадели в финальном испытании.',1,'boss2');
+        add('talk','Совет перед легендой','Поговорите с жителем деревни.',1,'talk');
+        add('kills','Легендарный охотник','Победите 80 врагов.',80,'kills');
+        add('chests','Коллекционер','Откройте 10 сундуков.',10,'chests');
+        add('dungeon','Погружение в тьму','Зачистите подземелье.',1,'dungeon');
+        add('talk','Клятва героя','Поговорите со старейшиной.',1,'talk');
+        add('kills','Покой Эмберфолла','Победите 90 врагов.',90,'kills');
+        add('chests','Наследие руин','Откройте 12 сундуков.',12,'chests');
+        add('dungeon','Последний спуск','Зачистите подземелье.',1,'dungeon');
+        add('kills','Вечный дозор','Победите 100 врагов.',100,'kills');
+        add('return','Легенда Эмберфолла','Вернитесь к старейшине и станьте легендой.',1,'return');
+        // гарантируем 60+
+        while (q.length < 60) {
+          var i = q.length + 1;
+          add('kills','Охота героя '+i,'Победите ещё врагов и защитите Эмберфолл.', 100 + (i-60)*5, 'kills');
+        }
+        return q;
+      }
+
+      var STORY_QUESTS = buildStoryQuests();
+      var MAIN_QUESTS = MAIN_QUESTS_BASE;
+      var selectedMode = 'normal';
+      function activeMainQuests(){
+        var m = (player && player.mode) || selectedMode || 'normal';
+        return (m === 'story' || m === 'hardcore') ? STORY_QUESTS : MAIN_QUESTS_BASE;
+      }
+      function setGameModeDifficulty(mode){
+        selectedMode = mode || 'normal';
+        if (player) player.mode = selectedMode;
+        MAIN_QUESTS = activeMainQuests();
+      }
+      function isHardcore(){ return ((player && player.mode) || selectedMode) === 'hardcore'; }
+      function isStoryMode(){ var m=((player && player.mode) || selectedMode); return m==='story' || m==='hardcore'; }
 
       // Дополнительные задания — выполняются параллельно с основным сюжетом.
       var SIDE_QUESTS = [
@@ -1808,6 +1895,7 @@
         yaw: Math.PI,
         hp: 100, maxHp: 100, mp: 60, maxMp: 60, stamina: 100, maxStamina: 100,
         level: 1, xp: 0, xpNext: 60, gold: 25, rubies: 0, potions: 3,
+        mode: 'normal',
         str: 10, agi: 8, int: 10, skillPoints: 0,
         attackCd: 0, spellCd: 0, dodgeCd: 0, invuln: 0, attackAnim: 0,
         novaCd: 0, dashCd: 0, slamCd: 0,
@@ -1943,7 +2031,7 @@
       }
 
       var quest = {
-        main: 0, mainProg: 0,
+        main: 0, mainProg: 0, mainBase: 0,
         // legacy fields kept for compatibility
         stage: 0, guardKills: 0, goal: 10, bossKills: 0, bossGoal: 3
       };
@@ -2497,7 +2585,7 @@
           type: kind, name: du.bossName || 'Мини-босс', vis: vis, group: vis.group, bar: vis.bar,
           pos: new THREE.Vector3(du.ix, groundY(du.ix, du.iz), du.iz - 5),
           home: new THREE.Vector3(du.ix, groundY(du.ix, du.iz), du.iz - 5),
-          hp: base.hp * hpScale, maxHp: base.hp * hpScale,
+          hp: base.hp * hpScale * (isHardcore() ? 1.35 : 1), maxHp: base.hp * hpScale * (isHardcore() ? 1.35 : 1),
           speed: base.speed, dmg: base.dmg * hpScale, xp: base.xp, gold: base.gold,
           aggro: 32, range: base.range, attackCd: 1, windup: 0, flash: 0,
           dead: false, deathT: 0, wanderT: 0, wanderDir: new THREE.Vector3(), hitCd: 0,
@@ -2732,23 +2820,41 @@
         if (mainQuestDone()) return;
         var q = MAIN_QUESTS[quest.main];
         if (q.type !== type) return;
+        if (q.type === 'kills' || q.type === 'chests') {
+          // progress is derived from totals in normalizeMainQuest
+          normalizeMainQuest();
+          updateQuestUI();
+          return;
+        }
         setMainProgress(quest.mainProg + (amount || 1));
+      }
+      function mainQuestBaseline(q){
+        if (!q) return 0;
+        if (q.type === 'kills') return player.kills || 0;
+        if (q.type === 'chests') return player.chestsOpened || 0;
+        if (q.type === 'dungeon') return player.bossesKilled || 0; // not used as baseline, but safe
+        return 0;
       }
       function normalizeMainQuest() {
         var guard = 0;
-        while (!mainQuestDone() && guard++ < 20) {
+        while (!mainQuestDone() && guard++ < 80) {
           var q = MAIN_QUESTS[quest.main];
           var done = false;
-          if (q.type === 'boss0' && bossDead[0]) done = true;
-          else if (q.type === 'boss1' && bossDead[1]) done = true;
-          else if (q.type === 'boss2' && bossDead[2]) done = true;
-          else if (q.type === 'dungeon' && dungeonCleared.some(function(v){return !!v;})) { quest.mainProg = q.goal; done = true; }
-          else if (q.type === 'chests' && (player.chestsOpened || 0) >= q.goal) { quest.mainProg = q.goal; done = true; }
-          else if (q.type === 'kills' && (player.kills || 0) >= q.goal) { quest.mainProg = q.goal; done = true; }
-          else if (q.type === 'talk' && (player.talks || 0) > 0 && quest.mainProg > 0) done = true;
-          else if (q.type === 'return' && (player.bossesKilled || 0) >= 3 && quest.mainProg > 0) done = true;
+          if (q.type === 'boss0' || q.type === 'boss1' || q.type === 'boss2' || q.type === 'dungeon' || q.type === 'talk' || q.type === 'return') {
+            done = quest.mainProg >= q.goal;
+          } else if (q.type === 'chests') {
+            var cprog = Math.max(0, (player.chestsOpened || 0) - (quest.mainBase || 0));
+            quest.mainProg = Math.min(q.goal, cprog);
+            done = quest.mainProg >= q.goal;
+          } else if (q.type === 'kills') {
+            var kprog = Math.max(0, (player.kills || 0) - (quest.mainBase || 0));
+            quest.mainProg = Math.min(q.goal, kprog);
+            done = quest.mainProg >= q.goal;
+          }
           if (!done) break;
           quest.main++; quest.mainProg = 0;
+          var nq = MAIN_QUESTS[quest.main];
+          quest.mainBase = mainQuestBaseline(nq);
         }
         syncLegacyQuest();
       }
@@ -2814,9 +2920,9 @@
       function damagePlayer(amount, sourcePos) {
         if (state !== 'playing' || player.invuln > 0 || player.dodgeT > 0) return;
         var reduce = eDefense();
-        var real = Math.max(1, Math.round(amount - reduce));
+        var real = Math.max(1, Math.round((amount * (isHardcore() ? 1.35 : 1)) - reduce));
         player.hp -= real;
-        player.invuln = 0.55;
+        player.invuln = isHardcore() ? 0.35 : 0.55;
         shake = Math.max(shake, 0.45);
         flashHurt();
         floater('-' + real, new THREE.Vector3(player.pos.x, player.pos.y + 2.3, player.pos.z), 'crit');
@@ -3202,7 +3308,7 @@
           if (v.role === 'elder') {
             var before = quest.main;
             advanceMain('talk', 1);
-            if (!mainQuestDone() && MAIN_QUESTS[quest.main] && MAIN_QUESTS[quest.main].type === 'return' && (player.bossesKilled || 0) >= 3) {
+            if (!mainQuestDone() && MAIN_QUESTS[quest.main] && MAIN_QUESTS[quest.main].type === 'return') {
               advanceMain('return', 1);
             }
             if (quest.main !== before) progressed = true;
@@ -4814,13 +4920,13 @@
       function buildSaveData() {
         ensureUpgrades();
         return {
-          v: 6, classId: player.classId || 'warrior', level: player.level, xp: player.xp, xpNext: player.xpNext,
+          v: 7, classId: player.classId || 'warrior', mode: player.mode || 'normal', level: player.level, xp: player.xp, xpNext: player.xpNext,
           str: player.str, agi: player.agi, int: player.int, skillPoints: player.skillPoints,
           hp: player.hp, mp: player.mp, gold: player.gold, rubies: player.rubies || 0, potions: player.potions,
           kills: player.kills, crits: player.crits, spells: player.spells, deaths: player.deaths,
           goldEarned: player.goldEarned || 0, chestsOpened: player.chestsOpened || 0,
           bossesKilled: player.bossesKilled || 0, talks: player.talks || 0, trades: player.trades || 0,
-          mainQuest: quest.main, mainProg: quest.mainProg,
+          mainQuest: quest.main, mainProg: quest.mainProg, mainBase: quest.mainBase || 0,
           questStage: quest.stage, guardKills: quest.guardKills,
           bossKills: quest.bossKills, bossDead: bossDead,
           sideQuests: player.quests,
@@ -4874,10 +4980,13 @@
       function loadGame() {
         try {
           var d = JSON.parse(localStorage.getItem(SAVE_KEY));
-          if (d.v !== 1 && d.v !== 2 && d.v !== 3 && d.v !== 4 && d.v !== 5 && d.v !== 6) throw new Error('bad save');
+          if (d.v !== 1 && d.v !== 2 && d.v !== 3 && d.v !== 4 && d.v !== 5 && d.v !== 6 && d.v !== 7) throw new Error('bad save');
           player.level = Number(d.level) || 1; player.xp = d.xp || 0; player.xpNext = d.xpNext || 60;
           player.classId = CLASSES[d.classId] ? d.classId : 'warrior';
           selectedClass = player.classId;
+          player.mode = (d.mode === 'hardcore' || d.mode === 'story') ? d.mode : 'normal';
+          selectedMode = player.mode;
+          MAIN_QUESTS = activeMainQuests();
           player.str = Number(d.str) || 10; player.agi = Number(d.agi) || 8; player.int = Number(d.int) || 10;
           player.skillPoints = d.skillPoints || 0;
           player.upgrades = defaultUpgrades();
@@ -4991,6 +5100,8 @@
         player.aura = false;
         recalcStats(true);
         player.gold = 25; player.rubies = 5; player.potions = 3;
+        player.mode = selectedMode || player.mode || 'normal';
+        MAIN_QUESTS = activeMainQuests();
         gear.owned = defaultGear().owned;
         gear.owned[cd.weapon] = true; gear.owned[cd.armor] = true;
         gear.weapon = cd.weapon; gear.armor = cd.armor;
@@ -4999,7 +5110,7 @@
         player.novaCd = 0; player.dashCd = 0; player.slamCd = 0;
         player.pos.set(0, groundY(0, 12), 12);
         player.vel.set(0, 0, 0);
-        quest.main = 0; quest.mainProg = 0;
+        quest.main = 0; quest.mainProg = 0; quest.mainBase = mainQuestBaseline(MAIN_QUESTS[0]);
         quest.stage = 0; quest.guardKills = 0; quest.bossKills = 0;
         for (var bk = 0; bk < bossDead.length; bk++) bossDead[bk] = false;
         for (var dci = 0; dci < dungeonCleared.length; dci++) dungeonCleared[dci] = false;
@@ -5730,6 +5841,24 @@
         });
       });
 
+      function refreshModeUI() {
+        document.querySelectorAll('[data-mode]').forEach(function (b) {
+          b.classList.toggle('selected', b.getAttribute('data-mode') === selectedMode);
+        });
+        var d = $('modeDesc');
+        if (d) {
+          if (selectedMode === 'story') d.textContent = 'Сюжет: длинная кампания из 60+ глав с заданиями, боссами и подземельями.';
+          else if (selectedMode === 'hardcore') d.textContent = 'Хардкор: 60+ глав, враги сильнее, урон выше, меньше права на ошибку.';
+          else d.textContent = 'Обычный: классическое приключение (основная история).';
+        }
+      }
+      document.querySelectorAll('[data-mode]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          setGameModeDifficulty(b.getAttribute('data-mode') || 'normal');
+          refreshModeUI();
+        });
+      });
+      refreshModeUI();
       detectGameMode();
       $('modeSolo').addEventListener('click', function () { setGameMode('solo'); });
       $('modeOnline').addEventListener('click', function () { setGameMode('online'); });
