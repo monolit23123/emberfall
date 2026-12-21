@@ -11,6 +11,11 @@
 
 Можно открыть и через локальный статический сервер (Netlify, GitHub Pages, `python -m http.server`) — это тоже одиночный режим.
 
+### Десктопная версия (Windows)
+Нужны Node.js и зависимости (`npm install`). Для запуска в окне: `npm run electron`.
+
+Для сборки установщика и portable-версии: `npm run dist:win`. Готовые файлы появятся в папке `dist/` (`Emberfall Setup.exe` и `Emberfall-Portable.exe`). Внутри — та же игра, одиночный режим без сервера. Онлайн-версию можно открыть из меню игры (Ctrl+O).
+
 ### Публикация на itch.io
 Выполните `npm run build`, затем `npm run build:itchio`. Появится папка `itchio-build/` и архив `emberfall-itchio.zip`.
 

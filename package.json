@@ -2,16 +2,53 @@
   "name": "emberfall-rpg",
   "version": "1.0.0",
   "private": true,
-  "description": "Эмберфолл — 3D RPG-прототип на Three.js",
+  "description": "Эмберфолл — 3D RPG на Three.js (десктопная и браузерная версии)",
+  "main": "electron/main.js",
   "scripts": {
     "build": "esbuild js/entry.js --bundle --outfile=js/bundle.js --format=iife --target=es2020 --minify",
     "postbuild": "node scripts/sync.js",
     "build:itchio": "node scripts/build-itchio.js",
     "watch": "esbuild js/entry.js --bundle --outfile=js/bundle.js --format=iife --target=es2020 --watch",
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "electron": "electron .",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:dir": "npm run build && electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.emberfall.game",
+    "productName": "Emberfall",
+    "copyright": "Emberfall",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "play.html",
+      "index.html",
+      "js/bundle.js",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "Emberfall-Portable.exe"
+    }
   },
   "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "three": "^0.169.0"
   },
