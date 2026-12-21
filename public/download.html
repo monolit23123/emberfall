@@ -24,7 +24,6 @@
     ul{color:var(--muted);line-height:1.7}
     .top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
     .back{color:#ffdca0;text-decoration:none}
-    .note{margin-top:10px;padding:12px 14px;border-radius:10px;background:rgba(120,180,255,.08);border:1px solid rgba(120,180,255,.18);color:#d8e8ff;font-size:14px;line-height:1.6}
   </style>
 </head>
 <body>
@@ -32,7 +31,7 @@
     <div class="top">
       <div>
         <h1>Скачать Эмберфолл</h1>
-        <p>Выберите удобный способ: прямая установка одним файлом, игра в браузере или ручная загрузка.</p>
+        <p>Скачайте ZIP-архив с игрой или играйте прямо в браузере.</p>
       </div>
       <div style="display:flex;gap:14px;flex-wrap:wrap">
         <a class="back" href="index.html">← На главную</a>
@@ -42,10 +41,10 @@
 
     <div class="grid">
       <div class="box">
-        <h3>Прямая установка (Windows)</h3>
-        <p>Один файл-установщик: скачает игру, установит и создаст ярлык на рабочем столе.</p>
-        <a class="btn primary" href="https://github.com/monolit23123/emberfall/raw/main/Emberfall-Install.cmd" download>⬇ Скачать установщик</a>
-        <p class="small">Запустите <code>Emberfall-Install.cmd</code>. Установка пройдёт автоматически.</p>
+        <h3>Скачать ZIP (Windows/ПК)</h3>
+        <p>Скачайте архив с игрой с GitHub и распакуйте.</p>
+        <a class="btn primary" href="https://github.com/monolit23123/emberfall/archive/refs/heads/main.zip">⬇ Скачать ZIP</a>
+        <p class="small">После распаковки откройте файл <code>play.html</code> (или <code>index.html</code> и нажмите «Играть»).</p>
       </div>
       <div class="box">
         <h3>Играть онлайн</h3>
@@ -53,22 +52,21 @@
         <a class="btn" href="https://emberfall-rq16.onrender.com/play.html" target="_blank" rel="noopener">Открыть онлайн-версию</a>
       </div>
       <div class="box">
-        <h3>Ручная загрузка</h3>
-        <p>Если установщик не подходит, можно скачать архив вручную.</p>
-        <a class="btn" href="https://github.com/monolit23123/emberfall/archive/refs/heads/main.zip">Скачать ZIP</a>
-        <p class="small">После распаковки откройте <code>play.html</code> (или <code>index.html</code> и нажмите «Играть»).</p>
+        <h3>Локальный онлайн-сервер</h3>
+        <p>Если хотите запустить аккаунты/чат/онлайн локально:</p>
+        <p class="small">Установите Node.js, затем в папке игры:</p>
+        <p class="small"><code>npm install</code><br><code>npm start</code><br>Откройте <code>http://localhost:3000</code></p>
       </div>
     </div>
 
     <div class="box">
-      <h3>Как это работает</h3>
+      <h3>Как запустить</h3>
       <ul>
-        <li><b>Прямая установка:</b> скачайте <code>Emberfall-Install.cmd</code>, запустите его — игра установится в <code>%LOCALAPPDATA%\Emberfall</code> и появится ярлык <b>Emberfall</b> на рабочем столе.</li>
-        <li><b>Одиночная игра:</b> запускается через ярлык / <code>play.html</code>.</li>
+        <li><b>Одиночная игра:</b> скачайте ZIP, распакуйте, откройте <code>play.html</code> (или <code>index.html</code> и нажмите «Играть»).</li>
         <li><b>Онлайн-режим:</b> играйте на сайте или запустите локальный сервер (<code>npm start</code>).</li>
+        <li><b>Управление:</b> WASD — движение, мышь — камера, ЛКМ/J — атака, ПКМ/K — магия, E — действие, Q — зелье.</li>
       </ul>
-      <div class="note">Примечание: установщик — это один файл. При запуске он сам скачает актуальную версию игры из GitHub и установит её (без ручной распаковки ZIP и без ручной работы с папками).</div>
-      <p class="small">Требования: Windows 10/11, PowerShell, интернет при установке. Для игры — современный браузер с WebGL.</p>
+      <p class="small">Системные требования: современный браузер (Chrome/Edge/Firefox) с поддержкой WebGL.</p>
     </div>
   </div>
 </body>

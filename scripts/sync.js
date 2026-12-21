@@ -23,5 +23,4 @@ function copy(src, dest) {
 copy('index.html', 'index.html');
 copy('download.html', 'download.html');
 copy('play.html', 'play.html');
-copy('Emberfall-Install.cmd', 'Emberfall-Install.cmd');
 copy('js/bundle.js', 'js/bundle.js');
