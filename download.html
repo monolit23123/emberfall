@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Скачать Эмберфолл</title>
+  <style>
+    :root{--bg:#120d0a;--bg2:#1b1410;--panel:#231814;--line:#6f4a2d;--gold:#f0c36a;--text:#f6ead7;--muted:#d6c3a5;--green:#8fd8a8;}
+    *{box-sizing:border-box} body{margin:0;min-height:100vh;font-family:Georgia,"Times New Roman",serif;color:var(--text);background:
+      radial-gradient(900px 500px at 15% 10%, rgba(255,160,70,.18), transparent 60%),
+      radial-gradient(700px 400px at 85% 0%, rgba(120,180,255,.10), transparent 60%),
+      linear-gradient(180deg,#1a120e,#0d0907); display:flex;align-items:center;justify-content:center;padding:24px;}
+    .card{width:min(920px,100%);background:linear-gradient(180deg,rgba(48,33,24,.96),rgba(26,18,14,.96));border:1px solid rgba(240,195,106,.28);border-radius:18px;padding:28px;box-shadow:0 20px 70px rgba(0,0,0,.45);}
+    h1{margin:0 0 8px;font-size:44px;color:var(--gold);letter-spacing:.03em}
+    p{color:var(--muted);line-height:1.6}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:22px 0}
+    .box{background:rgba(0,0,0,.22);border:1px solid rgba(240,195,106,.16);border-radius:14px;padding:16px}
+    .box h3{margin:0 0 8px;color:#ffe6ad;font-size:20px}
+    .btn{display:inline-block;margin-top:10px;padding:12px 16px;border-radius:10px;border:1px solid rgba(240,195,106,.35);background:linear-gradient(180deg,#5a3a24,#3a2518);color:var(--text);text-decoration:none;font-weight:700}
+    .btn:hover{filter:brightness(1.12)}
+    .btn.primary{background:linear-gradient(180deg,#8a5a2a,#5a3518);color:#fff7df}
+    .small{font-size:14px;color:#cdbb9d}
+    code{background:rgba(255,255,255,.06);padding:2px 6px;border-radius:6px}
+    ul{color:var(--muted);line-height:1.7}
+    .top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+    .back{color:#ffdca0;text-decoration:none}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div>
+        <h1>Скачать Эмберфолл</h1>
+        <p>Браузерная 3D-RPG. Можно играть онлайн на сайте или скачать и запустить локально.</p>
+      </div>
+      <a class="back" href="index.html">← Назад в игру</a>
+    </div>
+
+    <div class="grid">
+      <div class="box">
+        <h3>Играть онлайн</h3>
+        <p>Самый простой вариант: ничего не устанавливать.</p>
+        <a class="btn primary" href="https://emberfall-rq16.onrender.com" target="_blank" rel="noopener">Открыть онлайн-версию</a>
+      </div>
+      <div class="box">
+        <h3>Скачать ZIP (Windows/ПК)</h3>
+        <p>Скачайте архив с игрой с GitHub и распакуйте.</p>
+        <a class="btn" href="https://github.com/monolit23123/emberfall/archive/refs/heads/main.zip">Скачать ZIP</a>
+        <p class="small">После распаковки откройте файл <code>index.html</code> двойным кликом.</p>
+      </div>
+      <div class="box">
+        <h3>Версия для онлайн-сервера</h3>
+        <p>Если хотите локально запустить онлайн/аккаунты/чат:</p>
+        <p class="small">Установите Node.js, затем в папке игры:</p>
+        <p class="small"><code>npm install</code><br><code>npm start</code><br>Откройте <code>http://localhost:3000</code></p>
+      </div>
+    </div>
+
+    <div class="box">
+      <h3>Как запустить</h3>
+      <ul>
+        <li><b>Одиночная игра:</b> скачайте ZIP, распакуйте, откройте <code>index.html</code>.</li>
+        <li><b>Онлайн-режим:</b> играйте на сайте или запустите локальный сервер (<code>npm start</code>).</li>
+        <li><b>Управление:</b> WASD — движение, мышь — камера, ЛКМ/J — атака, ПКМ/K — магия, E — действие, Q — зелье.</li>
+      </ul>
+      <p class="small">Системные требования: современный браузер (Chrome/Edge/Firefox) с поддержкой WebGL.</p>
+    </div>
+  </div>
+</body>
+</html>
