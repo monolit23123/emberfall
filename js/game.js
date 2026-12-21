@@ -1903,7 +1903,7 @@
         }
         if (!player.quests || typeof player.quests !== 'object') player.quests = defaultQuests();
         if (!player.ach || typeof player.ach !== 'object') player.ach = defaultAchievements();
-          player.marketClaims = d.marketClaims && typeof d.marketClaims === 'object' ? d.marketClaims : {};
+        if (!player.marketClaims || typeof player.marketClaims !== 'object') player.marketClaims = {};
         if (typeof player.goldEarned !== 'number') player.goldEarned = Number(player.gold) || 0;
         if (typeof player.chestsOpened !== 'number') player.chestsOpened = 0;
         if (typeof player.bossesKilled !== 'number') player.bossesKilled = 0;
@@ -4768,6 +4768,7 @@
           player.talks = Number(d.talks) || 0;
           player.trades = Number(d.trades) || 0;
           player.ach = defaultAchievements();
+          player.marketClaims = d.marketClaims && typeof d.marketClaims === 'object' ? d.marketClaims : {};
           if (d.ach) {
             for (var ai = 0; ai < ACHIEVEMENTS.length; ai++) {
               var aid = ACHIEVEMENTS[ai].id;
