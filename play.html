@@ -426,6 +426,7 @@
     .authForm #authName, .authForm #authSubmit { grid-column: auto; }
   }
 </style>
+  <link rel="preload" href="js/bundle.js" as="script">
 </head>
 <body>
 
@@ -518,8 +519,44 @@
   <div id="loading">
     <div class="sigil"></div>
     <h2>Эмберфолл</h2>
+    <div id="loadingArt" style="font-size:64px;line-height:1;margin:10px 0 6px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))">⚔️</div>
     <p id="loadingText">Загружается мир…</p>
+    <div id="loadingTip" style="max-width:560px;margin:14px auto 0;padding:12px 16px;border:1px solid rgba(240,195,106,.18);border-radius:12px;background:rgba(0,0,0,.22);color:#ecdcc3;font-size:14px;line-height:1.6;text-align:center">
+      Совет: используй WASD для движения и мышь для обзора.
+    </div>
+    <div id="loadingHints" style="margin-top:10px;color:#cdb894;font-size:12px;opacity:.9">Нажми «Начать приключение», когда мир загрузится.</div>
   </div>
+  <script>
+  (function(){
+    var tips = [
+      {art:'⚔️', text:'Совет: WASD — движение, мышь — камера. ЛКМ/J — атака, ПКМ/K — магия.'},
+      {art:'🧙', text:'Совет: выбери класс перед началом — Воин, Маг, Странник или Разбойник.'},
+      {art:'🧪', text:'Совет: зелья лечат в бою. Нажми Q, чтобы выпить зелье.'},
+      {art:'💰', text:'Совет: в деревне есть торговец и общий рынок. Товары на рынке меняются со временем.'},
+      {art:'🗺️', text:'Совет: исследуй биомы — в каждом свои враги, сундуки и опасности.'},
+      {art:'👑', text:'Совет: боссы появляются на аренах по сюжету. Готовься перед боем.'},
+      {art:'🐦', text:'Совет: у Мать-птицы своя арена. Берегись перьевого шквала!'},
+      {art:'🏰', text:'Совет: подземелья активируются автоматически, когда подходишь к входу.'},
+      {art:'🤝', text:'Совет: в онлайне доступны чат, кланы и PvP. Для PvP нажми P.'},
+      {art:'🔥', text:'Совет: у костра безопаснее. После смерти ты вернёшься к нему.'}
+    ];
+    var i = 0;
+    function show(){
+      var t = tips[i % tips.length];
+      var art = document.getElementById('loadingArt');
+      var tip = document.getElementById('loadingTip');
+      if (art) art.textContent = t.art;
+      if (tip) tip.textContent = t.text;
+      i++;
+    }
+    show();
+    window.__emberfallLoadingTips = setInterval(function(){
+      var loading = document.getElementById('loading');
+      if (!loading || loading.classList.contains('hidden') || loading.style.display === 'none' || loading.offsetParent === null) { clearInterval(window.__emberfallLoadingTips); return; }
+      show();
+    }, 2400);
+  })();
+  </script>
 
   <!-- Стартовый экран -->
   <div id="startScreen" class="screen hidden">

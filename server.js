@@ -16,6 +16,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 
 const ROOT = __dirname;
@@ -919,12 +920,28 @@ function serveStatic(req, res, url) {
     }
     const ext = path.extname(file).toLowerCase();
     const type = MIME[ext] || 'application/octet-stream';
-    res.writeHead(200, {
+    const compressible = /^(text\/|application\/(javascript|json|xml)|image\/svg\+xml)/.test(type);
+    const accept = String(req.headers['accept-encoding'] || '');
+    const canGzip = compressible && accept.includes('gzip') && stat.size > 1024;
+    const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=600, stale-while-revalidate=3600';
+    const headers = {
       'Content-Type': type,
-      'Content-Length': stat.size,
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'no-cache',
-      'X-Content-Type-Options': 'nosniff'
-    });
+      'Cache-Control': cacheControl,
+      'X-Content-Type-Options': 'nosniff',
+      'Vary': 'Accept-Encoding'
+    };
+    if (canGzip) {
+      headers['Content-Encoding'] = 'gzip';
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD') return res.end();
+      const raw = fs.createReadStream(file);
+      const gz = zlib.createGzip({ level: 6 });
+      raw.on('error', () => { try { res.destroy(); } catch (e) {} });
+      gz.on('error', () => { try { res.destroy(); } catch (e) {} });
+      return raw.pipe(gz).pipe(res);
+    }
+    headers['Content-Length'] = stat.size;
+    res.writeHead(200, headers);
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).pipe(res);
   });
