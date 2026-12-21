@@ -5601,9 +5601,9 @@
 
       $('btnStart').addEventListener('click', function () {
         if (gameMode === 'online' && NET && NET.available() && !NET.getUser()) {
-          authError('Войдите или зарегистрируйтесь, чтобы играть в онлайне.');
-          if ($('authUser')) $('authUser').focus();
-          return;
+          // Кнопка «Играть» всегда запускает игру. Вход в аккаунт нужен только для онлайн-функций.
+          setGameMode('solo');
+          toast('Одиночный режим. Для онлайна войдите в аккаунт.', 'cyan');
         }
         var u = NET && NET.getUser();
         if (u && u.saveUpdatedAt && !hasSave()) {
