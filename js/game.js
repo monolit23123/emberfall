@@ -5679,6 +5679,13 @@
         if (!btn || btn.disabled) return;
         buySpend(btn.getAttribute('data-spend'));
       });
+      var marketGridEl = $('shopMarket');
+      if (marketGridEl) marketGridEl.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('[data-market]') : null;
+        if (!btn || btn.disabled) return;
+        btn.disabled = true;
+        buyMarket(btn.getAttribute('data-market'));
+      });
       document.querySelectorAll('[data-close]').forEach(function (b) {
         b.addEventListener('click', closePanel);
       });
