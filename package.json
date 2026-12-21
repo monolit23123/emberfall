@@ -6,6 +6,7 @@
   "scripts": {
     "build": "esbuild js/entry.js --bundle --outfile=js/bundle.js --format=iife --target=es2020 --minify",
     "postbuild": "node scripts/sync.js",
+    "build:itchio": "node scripts/build-itchio.js",
     "watch": "esbuild js/entry.js --bundle --outfile=js/bundle.js --format=iife --target=es2020 --watch",
     "start": "node server.js",
     "dev": "node server.js"

@@ -3,3 +3,4 @@ data/
 .github/
 .DS_Store
 *.log
+itchio-build/
