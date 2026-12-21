@@ -789,14 +789,27 @@
 </div>
 
 <!-- Движок Three.js, постобработка и игра — в одном автономном файле. -->
-<script src="js/bundle.js"></script>
 <script>
-  window.addEventListener('error', function (e) {
-    if (!document.getElementById('loading').classList.contains('hidden')) {
-      document.getElementById('loadingText').innerHTML =
-        'Ошибка запуска: <code>' + String(e.message || 'неизвестная ошибка') + '</code>';
+  (function(){
+    function showLoadErr(msg){
+      var el=document.getElementById('loadingText');
+      if(el) el.innerHTML='Ошибка загрузки: <code>'+String(msg||'неизвестная ошибка')+'</code>';
     }
-  });
+    window.addEventListener('error', function(e){
+      var l=document.getElementById('loading');
+      if(l && !l.classList.contains('hidden')) showLoadErr(e && e.message);
+    });
+    function loadBundle(){
+      var s=document.createElement('script');
+      s.src='js/bundle.js';
+      s.async=false;
+      s.onload=function(){};
+      s.onerror=function(){ showLoadErr('js/bundle.js не загрузился'); };
+      document.body.appendChild(s);
+    }
+    if('requestIdleCallback' in window) requestIdleCallback(function(){ setTimeout(loadBundle,0); }, {timeout:1200});
+    else setTimeout(loadBundle, 60);
+  })();
 </script>
 </body>
 </html>

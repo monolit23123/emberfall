@@ -5601,20 +5601,36 @@
 
       $('btnStart').addEventListener('click', function () {
         if (gameMode === 'online' && NET && NET.available() && !NET.getUser()) {
-          // Кнопка «Играть» всегда запускает игру. Вход в аккаунт нужен только для онлайн-функций.
           setGameMode('solo');
-          toast('Одиночный режим. Для онлайна войдите в аккаунт.', 'cyan');
+          toast('Онлайн недоступен. Для одиночной игры вход не нужен.', 'cyan');
         }
-        var u = NET && NET.getUser();
-        if (u && u.saveUpdatedAt && !hasSave()) {
-          // Новый поход перезапишет облачное сохранение — это ожидаемо для «Начать».
-        }
-        newGame();
-        startPlay();
+        var loading = document.getElementById('loading');
+        var lt = document.getElementById('loadingText');
+        var lh = document.getElementById('loadingHints');
+        if (loading) { loading.classList.remove('hidden'); loading.style.display = ''; }
+        if (lt) lt.textContent = 'Загружаем мир…';
+        if (lh) lh.textContent = 'Подготавливаем локацию, жителей и задания.';
+        requestAnimationFrame(function(){
+          requestAnimationFrame(function(){
+            try { newGame(); startPlay(); }
+            finally { if (loading) { loading.classList.add('hidden'); loading.style.display = 'none'; } }
+          });
+        });
       });
       $('btnContinue').addEventListener('click', function () {
         if (hasSave()) {
-          if (loadGame()) startPlay();
+          var loading = document.getElementById('loading');
+          var lt = document.getElementById('loadingText');
+          var lh = document.getElementById('loadingHints');
+          if (loading) { loading.classList.remove('hidden'); loading.style.display = ''; }
+          if (lt) lt.textContent = 'Загружаем сохранение…';
+          if (lh) lh.textContent = 'Восстанавливаем мир и прогресс.';
+          requestAnimationFrame(function(){
+            requestAnimationFrame(function(){
+              try { if (loadGame()) startPlay(); }
+              finally { if (loading) { loading.classList.add('hidden'); loading.style.display = 'none'; } }
+            });
+          });
           return;
         }
         if (NET && NET.getUser()) loadCloudIntoGame(true);
@@ -5755,8 +5771,6 @@
         var sx = Math.cos(sa) * sr, sz = -8 + Math.sin(sa) * sr;
         spawnEnemy(pickEnemyType(sx, sz), sx, sz);
       }
-      updateChunks(true);
-      spawnBirds();
       updateQuestUI();
       updateHUD();
       setAuthTab('login');
@@ -5768,6 +5782,11 @@
       show('startScreen');
       state = 'start';
       requestAnimationFrame(tick);
+      // Тяжёлую подготовку мира добиваем после первого кадра, чтобы экран не замирал.
+      setTimeout(function(){
+        try { updateChunks(true); } catch(e) {}
+        try { spawnBirds(); } catch(e) {}
+      }, 0);
 
       window.addEventListener('beforeunload', function () {
         if (state === 'playing' || state === 'paused') saveGame(true);
